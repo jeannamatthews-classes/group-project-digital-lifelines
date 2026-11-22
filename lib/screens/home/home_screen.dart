@@ -5,7 +5,6 @@ import '../../models/timeline.dart';
 import '../../theme/app_theme.dart';
 import 'create_timeline_screen.dart';
 import '../timeline/timeline_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'party_game_screen.dart';
 
 class HomeScreen extends StatefulWidget {

@@ -39,12 +39,10 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.5
   share_plus: ^12.0.2
+  flutter_svg: ^2.0.10
   open_filex: ^4.7.0
   file_saver: ^0.3.1
   google_fonts: ^8.0.2
-  firebase_core: ^4.7.0  #firebase
-  cloud_firestore: ^6.3.0 #firestore
-  firebase_auth: ^6.4.0  #for login
   flutter_blue_plus: ^1.32.12
   flutter_ble_peripheral: ^2.1.0
   geolocator: ^13.0.1
@@ -80,6 +78,8 @@ flutter:
   assets:
     - assets/spotify.png
     - assets/goodreads.png
+    - assets/uber.svg
+    - assets/doordash.svg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

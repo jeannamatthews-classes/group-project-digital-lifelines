@@ -1,15 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../database/db_helper.dart';
+import '../../models/timeline.dart';
 import '../../theme/app_theme.dart';
 import 'party_game_welcome_screen.dart';
 
 class DataDiscoveryConsentScreen extends StatefulWidget {
-  final String friendName;
-
-  const DataDiscoveryConsentScreen({
-    super.key,
-    required this.friendName,
-  });
+  const DataDiscoveryConsentScreen({super.key});
 
   @override
   State<DataDiscoveryConsentScreen> createState() =>
@@ -18,44 +15,16 @@ class DataDiscoveryConsentScreen extends StatefulWidget {
 
 class _DataDiscoveryConsentScreenState
     extends State<DataDiscoveryConsentScreen> {
-  final Map<String, bool> _categories = {
-    'Photos': false,
-    'Location': false,
-    'Books': false,
-    'Movies': false,
-    'Songs & Music': false,
-    'Restaurants': false,
-  };
-
-  bool get _hasAtLeastOneSelected =>
-      _categories.values.any((selected) => selected);
-
-  static const Map<String, String> _labelToCategoryKey = {
-    'Photos': 'photos',
-    'Location': 'location',
-    'Books': 'books',
-    'Movies': 'movies',
-    'Songs & Music': 'music',
-    'Restaurants': 'restaurants',
-  };
+  late final Future<List<Timeline>> _timelinesFuture = DBHelper.instance
+      .getTimelines();
+  final Set<String> _selectedTimelines = {};
 
   void _submit() {
-    final chosenLabels = _categories.entries
-        .where((e) => e.value)
-        .map((e) => e.key)
-        .toList();
-
-    final categoryKeys = chosenLabels
-        .map((label) => _labelToCategoryKey[label])
-        .whereType<String>()
-        .toSet();
-
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => PartyGameWelcomeScreen(
-          selectedCategories: categoryKeys,
-        ),
+        builder: (_) =>
+            PartyGameWelcomeScreen(selectedCategories: _selectedTimelines),
       ),
     );
   }
@@ -100,58 +69,82 @@ class _DataDiscoveryConsentScreenState
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Choose which data sources you consent to share',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.mutedText,
-                    ),
+                    'Choose which of your timelines can be used to answer questions',
+                    style: TextStyle(fontSize: 14, color: AppColors.mutedText),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 28),
-            const Text(
-              'Choose at least one',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-                color: AppColors.appBarText,
-              ),
-            ),
-            const SizedBox(height: 8),
-            ..._categories.keys.map((category) {
-              return CheckboxListTile(
-                value: _categories[category],
-                onChanged: (value) {
-                  setState(() {
-                    _categories[category] = value ?? false;
-                  });
-                },
-                title: Text(
-                  category,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: AppColors.appBarText,
-                  ),
-                ),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                activeColor: AppColors.primary,
-              );
-            }),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: _hasAtLeastOneSelected ? _submit : null,
-                child: const Text('Submit'),
-              ),
-            ),
+            FutureBuilder<List<Timeline>>(
+              future: _timelinesFuture,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Text(
+                    'Could not load your timelines: ${snapshot.error}',
+                    style: const TextStyle(color: Colors.red),
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
 
+                final timelines = snapshot.data!;
+                if (timelines.isEmpty) {
+                  return const Text('Create a timeline before continuing.');
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Choose at least one timeline to share questions about',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                        color: AppColors.appBarText,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...timelines.map((timeline) {
+                      final key = _timelineKey(timeline.name);
+                      return CheckboxListTile(
+                        value: _selectedTimelines.contains(key),
+                        onChanged: (value) {
+                          setState(() {
+                            if (value == true) {
+                              _selectedTimelines.add(key);
+                            } else {
+                              _selectedTimelines.remove(key);
+                            }
+                          });
+                        },
+                        title: Text(timeline.name),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: AppColors.primary,
+                      );
+                    }),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton(
+                        onPressed: _selectedTimelines.isNotEmpty
+                            ? _submit
+                            : null,
+                        child: const Text('Submit'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),
     );
   }
+
+  String _timelineKey(String name) => name.trim().toLowerCase();
 }

@@ -6,8 +6,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../data/timeline_export_archive.dart';
+import '../../../data/spotify_import.dart';
 import '../../../data/uber_csv_import.dart';
 import '../../../database/db_helper.dart';
 import '../../../theme/app_theme.dart';
@@ -90,39 +92,15 @@ class _AboutActionsSectionState extends State<AboutActionsSection> {
           ),
           const SizedBox(height: 10),
           _ActionButton(
-            onPressed: _isBusy ? null : _importSpotifyJsonFromFile,
-            imageAsset: 'assets/spotify.png',
-            text: 'Import Spotify JSON',
-          ),
-          const SizedBox(height: 10),
-          _ActionButton(
-            onPressed: _isBusy ? null : _importGoodreadsJsonFromFile,
-            imageAsset: 'assets/goodreads.png',
-            text: 'Import Goodreads JSON',
-          ),
-          const SizedBox(height: 10),
-          _ActionButton(
-            onPressed: _isBusy ? null : _importUberCsvFromFile,
-            icon: Icons.local_taxi_outlined,
-            text: 'Import Uber CSV',
-          ),
-          const SizedBox(height: 10),
-          _ActionButton(
-            onPressed: _isBusy ? null : _importDoorDashCsvFromFile,
-            icon: Icons.restaurant_outlined,
-            text: 'Import DoorDash CSV',
+            onPressed: _isBusy ? null : _showThirdPartyImportSheet,
+            icon: Icons.apps_rounded,
+            text: 'Import from Third-Party Apps',
           ),
           const SizedBox(height: 10),
           _ActionButton(
             onPressed: _isBusy ? null : _importFromPhotos,
             icon: Icons.photo_library_outlined,
             text: 'Import Places from Photos',
-          ),
-          const SizedBox(height: 10),
-          _ActionButton(
-            onPressed: _isBusy ? null : _backupToFirebase,
-            icon: Icons.cloud_upload_outlined,
-            text: 'Backup to Firebase',
           ),
           if (_lastExportPath != null) ...[
             const SizedBox(height: 14),
@@ -152,6 +130,99 @@ class _AboutActionsSectionState extends State<AboutActionsSection> {
           ],
         ],
       ),
+    );
+  }
+
+  Future<void> _showThirdPartyImportSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            constraints: const BoxConstraints(maxHeight: 520),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Import from Third-Party Apps',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Choose the app export you want to add to your lifelines.',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  _ThirdPartyImportTile(
+                    name: 'Spotify',
+                    description: 'Listening history JSON',
+                    assetPath: 'assets/spotify.png',
+                    accentColor: const Color(0xFF1DB954),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _importSpotifyJsonFromFile();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _ThirdPartyImportTile(
+                    name: 'Goodreads',
+                    description: 'Library export CSV or JSON',
+                    assetPath: 'assets/goodreads.png',
+                    accentColor: const Color(0xFF553B08),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _importGoodreadsJsonFromFile();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _ThirdPartyImportTile(
+                    name: 'Uber',
+                    description: 'Rides or Eats CSV',
+                    assetPath: 'assets/uber.svg',
+                    accentColor: Colors.black,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _importUberCsvFromFile();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _ThirdPartyImportTile(
+                    name: 'DoorDash',
+                    description: 'Order details CSV',
+                    assetPath: 'assets/doordash.svg',
+                    accentColor: const Color(0xFFFF3008),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _importDoorDashCsvFromFile();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -246,87 +317,6 @@ class _AboutActionsSectionState extends State<AboutActionsSection> {
         ],
       ),
     );
-  }
-
-  Future<void> _backupToFirebase() async {
-    final timelines = await _dbHelper.getTimelines();
-    if (timelines.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('No timelines to back up!')));
-      return;
-    }
-
-    final selected = List<bool>.filled(timelines.length, true);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setStateDialog) => AlertDialog(
-          title: const Text('⚠️ Privacy Notice'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Your selected timelines will be sent to Firebase (Google servers). '
-                'Choose which ones to back up:',
-              ),
-              const SizedBox(height: 12),
-              ...List.generate(
-                timelines.length,
-                (i) => CheckboxListTile(
-                  title: Text(timelines[i].name),
-                  value: selected[i],
-                  onChanged: (val) => setStateDialog(() => selected[i] = val!),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Yes, back up'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    final selectedTimelines = [
-      for (int i = 0; i < timelines.length; i++)
-        if (selected[i]) timelines[i],
-    ];
-
-    if (selectedTimelines.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('No timelines selected!')));
-      return;
-    }
-
-    setState(() => _isBusy = true);
-    try {
-      await _dbHelper.backupSelectedToFirebase(selectedTimelines);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ Backed up ${selectedTimelines.length} timeline(s)!',
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isBusy = false);
-    }
   }
 }
 

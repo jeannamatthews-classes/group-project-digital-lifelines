@@ -66,6 +66,16 @@ extension _AboutActionsSectionSpotify on _AboutActionsSectionState {
                         fontSize: 13,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Select Spotify JSON files such as listening history, '
+                      'playlists, your library, Wrapped, or Sound Capsule. '
+                      'You can select multiple history chunks.',
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 12,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
@@ -165,7 +175,7 @@ extension _AboutActionsSectionSpotify on _AboutActionsSectionState {
                     ),
                   ),
                   onPressed: () => Navigator.pop(dialogContext, true),
-                  child: const Text('Choose Spotify File'),
+                  child: const Text('Choose Spotify JSON'),
                 ),
               ],
             );
@@ -181,6 +191,7 @@ extension _AboutActionsSectionSpotify on _AboutActionsSectionState {
       picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
+        allowMultiple: true,
         withData: true,
       );
     } on MissingPluginException {
@@ -194,147 +205,47 @@ extension _AboutActionsSectionSpotify on _AboutActionsSectionState {
     }
 
     if (picked == null || picked.files.isEmpty) return;
-
-    final selected = picked.files.first;
-    final jsonText = await _readPickedText(selected);
-
-    if (jsonText == null || jsonText.trim().isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selected file is empty or unreadable')),
-      );
-      return;
-    }
-
     await _runSpotifyImport(
-      jsonText,
+      picked.files,
       importMode: importMode,
       startFromDate: startFromDate,
     );
   }
 
-  // Converts Spotify payload to app schema, then delegates to generic importer.
+  // Converts selected Spotify JSON files and delegates to the shared importer.
   Future<void> _runSpotifyImport(
-    String spotifyJsonText, {
+    List<PlatformFile> selectedFiles, {
     required ImportMode importMode,
     DateTime? startFromDate,
   }) async {
-    final convertedPayload = _convertSpotifyToImportPayload(
-      spotifyJsonText,
-      startFromDate: startFromDate,
-    );
-    final convertedJsonText = jsonEncode(convertedPayload);
-    await _runImport(convertedJsonText, importMode: importMode);
-  }
-
-  // Maps Spotify play-history JSON into a Digital Lifelines timeline payload.
-  Map<String, dynamic> _convertSpotifyToImportPayload(
-    String spotifyJsonText, {
-    DateTime? startFromDate,
-  }) {
-    final decoded = jsonDecode(spotifyJsonText);
-
-    List<dynamic> plays;
-    if (decoded is List) {
-      plays = decoded;
-    } else if (decoded is Map<String, dynamic>) {
-      final candidates = [
-        decoded['plays'],
-        decoded['streaming_history'],
-        decoded['items'],
-      ];
-      final firstList = candidates.whereType<List>().cast<List>().firstWhere(
-        (_) => true,
-        orElse: () => const [],
-      );
-      if (firstList.isEmpty) {
-        throw const FormatException(
-          'Spotify JSON must be an array or contain plays/streaming_history/items list',
-        );
-      }
-      plays = firstList;
-    } else {
-      throw const FormatException('Spotify JSON root must be a list or object');
-    }
-
-    final entries = <Map<String, dynamic>>[];
-    final startDateEpochMs = startFromDate?.millisecondsSinceEpoch;
-    for (final play in plays) {
-      if (play is! Map) continue;
-
-      final endTime = (play['endTime'] ?? '').toString().trim();
-      final artistName = (play['artistName'] ?? '').toString().trim();
-      final trackName = (play['trackName'] ?? '').toString().trim();
-      final msPlayed = _parseMsPlayed(play['msPlayed']);
-
-      final hasUsefulContent =
-          endTime.isNotEmpty ||
-          artistName.isNotEmpty ||
-          trackName.isNotEmpty ||
-          msPlayed > 0;
-      if (!hasUsefulContent) continue;
-
-      final createdAt = _spotifyEndTimeToEpochMs(endTime);
-      if (startDateEpochMs != null && createdAt < startDateEpochMs) {
-        continue;
+    try {
+      final fileContents = <String>[];
+      for (final selected in selectedFiles) {
+        final bytes = await _readPickedBytes(selected);
+        if (bytes == null || bytes.isEmpty) {
+          throw FormatException(
+            'Selected file "${selected.name}" is empty or unreadable',
+          );
+        }
+        fileContents.add(_decodeTextWithFallback(bytes));
       }
 
-      entries.add({
-        'created_at': createdAt,
-        'is_favorite': false,
-        'values': {
-          'Track': trackName,
-          'Artist': artistName,
-          'End_Time': endTime,
-          'Ms_Played': msPlayed.toString(),
-        },
-      });
-    }
-
-    if (entries.isEmpty) {
-      throw const FormatException(
-        'No Spotify plays found. Expected items with endTime, artistName, trackName, msPlayed',
+      final convertedPayload = spotifyJsonFilesToImportPayload(
+        fileContents,
+        startFromDate: startFromDate,
+      );
+      await _runImport(jsonEncode(convertedPayload), importMode: importMode);
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Invalid Spotify export: ${error.message}')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read Spotify export: $error')),
       );
     }
-
-    return {
-      'schema_version': 1,
-      'app': 'Digital Lifelines',
-      'type': 'spotify_import',
-      'timelines': [
-        {
-          'name': 'Songs',
-          'fields': [
-            {'name': 'Track', 'type': 'text'},
-            {'name': 'Artist', 'type': 'text'},
-            {'name': 'End_Time', 'type': 'text'},
-            {'name': 'Ms_Played', 'type': 'number'},
-          ],
-          'entries': entries,
-        },
-      ],
-    };
-  }
-
-  // Tolerant parsing for msPlayed values.
-  int _parseMsPlayed(dynamic raw) {
-    if (raw is int) return raw;
-    if (raw is num) return raw.toInt();
-    return int.tryParse((raw ?? '').toString()) ?? 0;
-  }
-
-  // Converts Spotify endTime string to epoch milliseconds.
-  int _spotifyEndTimeToEpochMs(String endTime) {
-    if (endTime.trim().isEmpty) {
-      return DateTime.now().millisecondsSinceEpoch;
-    }
-
-    final normalized = endTime.contains('T')
-        ? endTime
-        : endTime.replaceFirst(' ', 'T');
-    final parsed = DateTime.tryParse(normalized);
-    return parsed?.millisecondsSinceEpoch ??
-        DateTime.now().millisecondsSinceEpoch;
   }
 
   String _formatDateLabel(DateTime date) {

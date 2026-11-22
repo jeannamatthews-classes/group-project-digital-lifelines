@@ -2,7 +2,7 @@ class PartyQuestion {
   final int id;
   final String question;
   final String hint;
-  final String category; // 'photos', 'location', 'books', or 'movies'
+  final String category;
 
   // If set, the app computes the answer automatically from the
   // recipient's own real data instead of asking them to type one in.
@@ -33,23 +33,22 @@ class PartyQuestion {
 }
 
 const List<PartyQuestion> partyQuestions = [
-  // --- Photos category (existing questions, based on your photo timeline) ---
   PartyQuestion(
     id: 1,
-    question: 'Outside New York, where were you last December?',
-    hint: 'Check Places -> Per Month view',
+    question:
+        'Which city appears most in your Places timeline during December?',
+    hint: 'Filled from your most frequent December city',
     category: 'location',
     queryType: 'mostFrequentFieldValueFiltered',
     targetTimeline: 'Places',
     timelineAliases: ['My Places'],
     targetField: 'city',
     filterMonth: 12,
-    excludeValue: 'New York',
   ),
   PartyQuestion(
     id: 2,
-    question: 'How many countries have you visited?',
-    hint: 'Check Places -> Places view',
+    question: 'How many countries appear in your Places timeline?',
+    hint: 'Filled from the countries in your Places timeline',
     category: 'location',
     queryType: 'distinctFieldValueCount',
     targetTimeline: 'Places',
@@ -58,8 +57,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 3,
-    question: 'What city do you have the most photos in?',
-    hint: 'Check Places -> Places view',
+    question: 'Which city appears most often in your Places timeline?',
+    hint: 'Filled from your most frequent city',
     category: 'location',
     queryType: 'mostFrequentFieldValue',
     targetTimeline: 'Places',
@@ -68,8 +67,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 4,
-    question: 'What is the farthest place you have been from Potsdam?',
-    hint: 'Check Places -> Per Photo view',
+    question: 'Which city in your Places timeline is farthest from Potsdam?',
+    hint: 'Filled from your most distant recorded coordinates',
     category: 'location',
     queryType: 'farthestFromPotsdam',
     targetTimeline: 'Places',
@@ -78,8 +77,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 5,
-    question: 'What is the location of your oldest photo?',
-    hint: 'Check Places -> Per Year view (oldest year)',
+    question: 'What is the earliest city in your Places timeline?',
+    hint: 'Filled from your oldest dated Places entry',
     category: 'photos',
     queryType: 'oldestEntryFieldValue',
     targetTimeline: 'Places',
@@ -88,8 +87,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 6,
-    question: 'What country do you have the most photos in?',
-    hint: 'Check Places -> Places view',
+    question: 'Which country appears most often in your Places timeline?',
+    hint: 'Filled from your most frequent country',
     category: 'location',
     queryType: 'mostFrequentFieldValue',
     targetTimeline: 'Places',
@@ -98,8 +97,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 7,
-    question: 'What month did you take the most photos in?',
-    hint: 'Check Places -> Per Month view',
+    question: 'Which month appears most often in your Places timeline?',
+    hint: 'Filled from your most frequent Places month',
     category: 'photos',
     queryType: 'mostFrequentMonth',
     targetTimeline: 'Places',
@@ -108,8 +107,8 @@ const List<PartyQuestion> partyQuestions = [
   ),
   PartyQuestion(
     id: 8,
-    question: 'Is there a place you visited only once?',
-    hint: 'Check Places -> Places view (look for count of 1)',
+    question: 'Which city appears only once in your Places timeline?',
+    hint: 'Filled from a city recorded in exactly one entry',
     category: 'location',
     queryType: 'singleOccurrenceFieldValue',
     targetTimeline: 'Places',
@@ -117,51 +116,44 @@ const List<PartyQuestion> partyQuestions = [
     targetField: 'city',
   ),
 
-  // --- Books category (placeholder questions for now) ---
+  // --- Books category ---
   PartyQuestion(
     id: 101,
-    question: 'What is the last book you finished reading?',
-    hint: 'Check your Books timeline for the most recent entry',
+    question:
+        'Which book have you logged most recently—and what did you think?',
+    hint: 'Filled from your most recent Books entry',
     category: 'books',
+    queryType: 'mostRecentEntryFieldValue',
+    targetTimeline: 'Books',
+    timelineAliases: ['Goodreads Reviews'],
+    targetField: 'Book',
   ),
   PartyQuestion(
     id: 102,
-    question: 'How many books have you read this year?',
-    hint: 'Check your Books timeline entry count',
+    question: 'How many books have you logged this year?',
+    hint: 'Filled from the number of Books entries this year',
     category: 'books',
+    queryType: 'entryCountForCurrentYear',
+    targetTimeline: 'Books',
+    timelineAliases: ['Goodreads Reviews'],
   ),
   PartyQuestion(
     id: 103,
-    question: 'What genre do you read the most?',
-    hint: 'Check your Books timeline for common genres',
+    question: 'Which book have you rated highest—and what made it stand out?',
+    hint: 'Filled from your highest-rated Books entry',
     category: 'books',
-  ),
-
-  // --- Movies category (placeholder questions for now) ---
-  PartyQuestion(
-    id: 201,
-    question: 'What is the last movie you watched?',
-    hint: 'Check your Movies timeline for the most recent entry',
-    category: 'movies',
-  ),
-  PartyQuestion(
-    id: 202,
-    question: 'What is your most-watched genre?',
-    hint: 'Check your Movies timeline for common genres',
-    category: 'movies',
-  ),
-  PartyQuestion(
-    id: 203,
-    question: 'How many movies have you watched this month?',
-    hint: 'Check your Movies timeline entry count',
-    category: 'movies',
+    queryType: 'highestRatedEntryFieldValue',
+    targetTimeline: 'Books',
+    timelineAliases: ['Goodreads Reviews'],
+    targetField: 'Book',
   ),
 
   // --- Music category ---
   PartyQuestion(
-    id: 301,
-    question: 'Which song appears most often in your music timeline?',
-    hint: 'Filled from the most frequent song in your timeline',
+    id: 21,
+    question:
+        'Which song shows up most often in your listening history—and why do you like it?',
+    hint: 'Filled from the most frequent song in Songs',
     category: 'music',
     queryType: 'mostFrequentFieldValue',
     targetTimeline: 'Songs',
@@ -170,9 +162,10 @@ const List<PartyQuestion> partyQuestions = [
     targetFieldAliases: ['song', 'track name'],
   ),
   PartyQuestion(
-    id: 302,
-    question: 'Which artist appears most often in your music timeline?',
-    hint: 'Filled from the most frequent artist in your timeline',
+    id: 22,
+    question:
+        'Which artist appears most often in your listening history—and what do you enjoy about their music?',
+    hint: 'Filled from your most frequent artist in Songs',
     category: 'music',
     queryType: 'mostFrequentFieldValue',
     targetTimeline: 'Songs',
@@ -180,9 +173,9 @@ const List<PartyQuestion> partyQuestions = [
     targetField: 'Artist',
   ),
   PartyQuestion(
-    id: 303,
-    question: 'What song did you add most recently?',
-    hint: 'Filled from your most recent music timeline entry',
+    id: 23,
+    question: 'Which song did you listen to most recently?',
+    hint: 'Filled from your most recent Songs entry',
     category: 'music',
     queryType: 'mostRecentEntryFieldValue',
     targetTimeline: 'Songs',
@@ -193,9 +186,10 @@ const List<PartyQuestion> partyQuestions = [
 
   // --- Restaurants category ---
   PartyQuestion(
-    id: 401,
-    question: 'Which restaurant have you visited most often?',
-    hint: 'Filled from the most frequent restaurant in your timeline',
+    id: 31,
+    question:
+        'Which restaurant appears most often in your timeline—and what do you like to order?',
+    hint: 'Filled from your most frequent restaurant',
     category: 'restaurants',
     queryType: 'mostFrequentFieldValue',
     targetTimeline: 'Favorite Restaurants',
@@ -204,9 +198,9 @@ const List<PartyQuestion> partyQuestions = [
     targetFieldAliases: ['restaurant', 'place', 'venue'],
   ),
   PartyQuestion(
-    id: 402,
-    question: 'How many different restaurants have you visited?',
-    hint: 'Counts the distinct restaurants in your timeline',
+    id: 32,
+    question: 'How many different restaurants are in your timeline?',
+    hint: 'Filled from the number of distinct restaurants',
     category: 'restaurants',
     queryType: 'distinctFieldValueCount',
     targetTimeline: 'Favorite Restaurants',
@@ -215,15 +209,22 @@ const List<PartyQuestion> partyQuestions = [
     targetFieldAliases: ['restaurant', 'place', 'venue'],
   ),
   PartyQuestion(
-    id: 403,
-    question: 'Which restaurant did you visit most recently?',
-    hint: 'Filled from your most recent restaurant timeline entry',
+    id: 33,
+    question: 'Which restaurant did you visit most recently—and how was it?',
+    hint: 'Filled from your most recent restaurant entry',
     category: 'restaurants',
     queryType: 'mostRecentEntryFieldValue',
     targetTimeline: 'Favorite Restaurants',
     timelineAliases: ['Restaurants', 'Restaurant Visits'],
     targetField: 'Name',
     targetFieldAliases: ['restaurant', 'place', 'venue'],
+  ),
+  PartyQuestion(
+    id: 250,
+    question:
+        'What is something from your timeline that says a little about you?',
+    hint: 'Choose a detail you would enjoy sharing with someone new',
+    category: 'custom',
   ),
 ];
 
@@ -234,11 +235,48 @@ PartyQuestion? findPartyQuestionById(int id) {
   return null;
 }
 
-/// Returns the merged/union set of questions matching any of the given
-/// categories. Picking multiple categories shows the combined pool.
+/// Matches either legacy category keys or exact selected timeline names.
 List<PartyQuestion> findQuestionsByCategories(Set<String> categories) {
   if (categories.isEmpty) return [];
-  return partyQuestions
-      .where((q) => categories.contains(q.category))
-      .toList();
+  final selected = categories
+      .map((value) => value.trim().toLowerCase())
+      .toSet();
+  final matching = partyQuestions.where((question) {
+    if (question.category == 'custom') return false;
+    if (selected.contains(question.category.toLowerCase())) return true;
+    final timelineNames = [
+      question.targetTimeline,
+      ...question.timelineAliases,
+    ];
+    return timelineNames.any(
+      (name) => name != null && selected.contains(name.trim().toLowerCase()),
+    );
+  }).toList();
+  const legacyCategories = {
+    'photos',
+    'location',
+    'books',
+    'movies',
+    'music',
+    'restaurants',
+  };
+  final hasUnconfiguredTimeline = selected.any(
+    (name) =>
+        !legacyCategories.contains(name) &&
+        !hasDiscoveryQuestionsForTimeline(name),
+  );
+  if (hasUnconfiguredTimeline) {
+    matching.add(partyQuestions.firstWhere((question) => question.id == 250));
+  }
+  return matching;
+}
+
+bool hasDiscoveryQuestionsForTimeline(String timelineName) {
+  final selected = timelineName.trim().toLowerCase();
+  return partyQuestions.any((question) {
+    final names = [question.targetTimeline, ...question.timelineAliases];
+    return names.any(
+      (name) => name != null && name.trim().toLowerCase() == selected,
+    );
+  });
 }

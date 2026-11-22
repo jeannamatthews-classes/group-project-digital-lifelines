@@ -7,7 +7,6 @@ import '../models/entry.dart';
 import '../models/field.dart';
 import '../models/timeline.dart';
 import '../models/value.dart';
-import 'firebase_helper.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:geocoding/geocoding.dart';
 
@@ -76,7 +75,7 @@ class DBHelper {
   }
 
   // Creates/opens the local SQLite database and applies migrations.
- Future<Database> initDB() async {
+  Future<Database> initDB() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'digital_lifelines.db');
 
@@ -87,11 +86,10 @@ class DBHelper {
       path,
       version: 9,
       onCreate: (db, version) async {
-    await db.execute('''
+        await db.execute('''
           CREATE TABLE timelines (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT,
-            firebase_doc_id TEXT
+            name TEXT
           )
         ''');
 
@@ -130,20 +128,6 @@ class DBHelper {
             'ALTER TABLE entries ADD COLUMN is_favorite INTEGER DEFAULT 0',
           );
         }
-        if (oldVersion < 3) {
-          await db.execute(
-            'ALTER TABLE timelines ADD COLUMN firebase_doc_id TEXT',
-          );
-        }
-        if (oldVersion < 4) {
-          try {
-            await db.execute(
-              'ALTER TABLE timelines ADD COLUMN firebase_doc_id TEXT',
-            );
-          } catch (e) {
-            print('Column may already exist: $e');
-          }
-        }
         if (oldVersion < 9) {
           await _migrateLegacyTimelineNames(db);
           await _seedDefaultTimelines(db);
@@ -153,10 +137,7 @@ class DBHelper {
   }
 
   Future<void> _seedDefaultTimelines(DatabaseExecutor db) async {
-    final existingTimelines = await db.query(
-      'timelines',
-      columns: ['name'],
-    );
+    final existingTimelines = await db.query('timelines', columns: ['name']);
     final existingNames = existingTimelines
         .map((row) => _normalizeKey((row['name'] ?? '').toString()))
         .toSet();
@@ -167,12 +148,13 @@ class DBHelper {
       final timelineId = isNewTimeline
           ? await db.insert('timelines', {'name': name})
           : (await db.query(
-              'timelines',
-              columns: ['id'],
-              where: 'LOWER(TRIM(name)) = ?',
-              whereArgs: [_normalizeKey(name)],
-              limit: 1,
-            )).first['id'] as int;
+                  'timelines',
+                  columns: ['id'],
+                  where: 'LOWER(TRIM(name)) = ?',
+                  whereArgs: [_normalizeKey(name)],
+                  limit: 1,
+                )).first['id']
+                as int;
       final existingFields = await db.query(
         'fields',
         columns: ['name'],
@@ -232,16 +214,6 @@ class DBHelper {
 
       for (final legacyTimeline in matching) {
         final legacyId = legacyTimeline['id'] as int;
-        if (canonical != null &&
-            canonical['firebase_doc_id'] == null &&
-            legacyTimeline['firebase_doc_id'] != null) {
-          await db.update(
-            'timelines',
-            {'firebase_doc_id': legacyTimeline['firebase_doc_id']},
-            where: 'id = ?',
-            whereArgs: [canonicalId],
-          );
-        }
         final canonicalFields = await db.query(
           'fields',
           where: 'timeline_id = ?',
@@ -286,63 +258,21 @@ class DBHelper {
           where: 'timeline_id = ?',
           whereArgs: [legacyId],
         );
-        await db.delete(
-          'timelines',
-          where: 'id = ?',
-          whereArgs: [legacyId],
-        );
+        await db.delete('timelines', where: 'id = ?', whereArgs: [legacyId]);
       }
     }
   }
 
-/*Future<int> insertTimeline(Timeline timeline) async {
-    final db = await database;
-    final localId = await db.insert('timelines', timeline.toMap());
-    
-    // Save to Firebase and get doc ID!
-    final firebaseDocId = await FirebaseHelper.instance
-        .saveTimeline(timeline.name, localId);
-    
-    // Store firebase doc ID locally!
-    await db.update(
-      'timelines',
-      {'firebase_doc_id': firebaseDocId},
-      where: 'id = ?',
-      whereArgs: [localId],
-    );
-    
-    return localId;
-  }
-  */
   Future<int> insertTimeline(Timeline timeline) async {
-  final db = await database;
-  return await db.insert('timelines', timeline.toMap());
-}
-
- Future<String> getFirebaseDocId(int timelineId) async {
     final db = await database;
-    final rows = await db.query(
-      'timelines',
-      where: 'id = ?',
-      whereArgs: [timelineId],
-    );
-    if (rows.isEmpty) return timelineId.toString();
-    return (rows.first['firebase_doc_id'] as String?) ?? timelineId.toString();
+    return await db.insert('timelines', timeline.toMap());
   }
 
-Future<int> updateTimelineName({
+  Future<int> updateTimelineName({
     required int timelineId,
     required String name,
   }) async {
     final db = await database;
-    
-    // Get Firebase doc ID first!
-    final firebaseDocId = await getFirebaseDocId(timelineId);
-    
-    // Update Firebase!
-    await FirebaseHelper.instance
-        .updateTimelineName(firebaseDocId, name);
-    
     return db.update(
       'timelines',
       {'name': name},
@@ -350,28 +280,11 @@ Future<int> updateTimelineName({
       whereArgs: [timelineId],
     );
   }
-/*
- Future<int> insertField(TimelineField field) async {
-    final db = await database;
-    final fieldId = await db.insert('fields', field.toMap());
-    
-    // Get Firebase doc ID!
-    final firebaseDocId = await getFirebaseDocId(field.timelineId);
-    
-    await FirebaseHelper.instance.saveField(
-      firebaseDocId,
-      field.name,
-      field.type,
-    );
-    
-    return fieldId;
-  }
-  */
 
   Future<int> insertField(TimelineField field) async {
-  final db = await database;
-  return await db.insert('fields', field.toMap());
-}
+    final db = await database;
+    return await db.insert('fields', field.toMap());
+  }
 
   Future<List<Timeline>> getTimelines() async {
     final db = await database;
@@ -389,71 +302,19 @@ Future<int> updateTimelineName({
     );
     return maps.map(TimelineField.fromMap).toList();
   }
-/*
-Future<int> insertEntry(Entry entry) async {
-    final db = await database;
-    final entryId = await db.insert('entries', entry.toMap());
-    
-    // Get Firebase doc ID!
-    final firebaseDocId = await getFirebaseDocId(entry.timelineId);
-    
-   await FirebaseHelper.instance.saveEntry(
-      firebaseDocId,
-      entryId,
-      {}, // Empty! Values saved separately via insertValue!
-    );
-    
-    return entryId;
-  }
-  */
 
   Future<int> insertEntry(Entry entry) async {
-  final db = await database;
-  return await db.insert('entries', entry.toMap());
-}
-
-/*
- Future<int> insertValue(EntryValue value) async {
     final db = await database;
-    final id = await db.rawInsert(
+    return await db.insert('entries', entry.toMap());
+  }
+
+  Future<int> insertValue(EntryValue value) async {
+    final db = await database;
+    return await db.rawInsert(
       'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
       [value.entryId, value.fieldId, value.value],
     );
-    
-    // Get field name for Firebase
-    final fieldRows = await db.query(
-      'fields',
-      where: 'id = ?',
-      whereArgs: [value.fieldId],
-    );
-    
-    if (fieldRows.isNotEmpty) {
-      final fieldName = fieldRows.first['name'] as String;
-      final timelineId = fieldRows.first['timeline_id'] as int;
-      
-   // Get Firebase doc ID!
-      final firebaseDocId = await getFirebaseDocId(timelineId);
-      
-      // Save to Firebase!
-      await FirebaseHelper.instance.saveValue(
-        firebaseDocId,
-        value.entryId,
-        fieldName,
-        value.value,
-      );
-    }
-    
-    return id;
   }
-  */
-
-  Future<int> insertValue(EntryValue value) async {
-  final db = await database;
-  return await db.rawInsert(
-    'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
-    [value.entryId, value.fieldId, value.value],
-  );
-}
 
   Future<List<Entry>> getEntries(int timelineId) async {
     final db = await database;
@@ -536,7 +397,7 @@ Future<int> insertEntry(Entry entry) async {
   }
 
   // Clear all local data on logout
-Future<void> clearAllData() async {
+  Future<void> clearAllData() async {
     final db = await database;
     await db.rawDelete('DELETE FROM "values"');
     await db.rawDelete('DELETE FROM entries');
@@ -545,133 +406,8 @@ Future<void> clearAllData() async {
     print('Local data cleared!');
   }
 
-// Sync data from Firebase to local SQLite
-Future<void> syncFromFirebase() async {
-    try {
-      final timelines = await FirebaseHelper.instance.getUserTimelines();
-      
-      final db = await database;
-      
-      for (final timeline in timelines) {
-        final name = timeline['name'] as String? ?? '';
-        if (name.isEmpty) continue;
-        
-       // Insert timeline with firebase_doc_id!
-        final firebaseDocId = timeline['firebase_doc_id'] as String? ?? '';
-        final timelineId = await db.insert(
-          'timelines',
-          {
-            'name': name,
-            'firebase_doc_id': firebaseDocId,
-          },
-        );
-        
-        // Insert fields
-        final fields = timeline['fields'] as List? ?? [];
-        for (final field in fields) {
-          await db.insert('fields', {
-            'timeline_id': timelineId,
-            'name': field['name'] ?? '',
-            'type': field['type'] ?? 'text',
-          });
-        }
-        
-      // Insert entries with values
-        final entries = timeline['entries'] as List? ?? [];
-        for (final entry in entries) {
-          final entryId = await db.insert('entries', {
-            'timeline_id': timelineId,
-            'created_at': DateTime.now().millisecondsSinceEpoch,
-            'is_favorite': 0,
-          });
-
-          // Insert values for this entry
-          final values = entry['values'] as Map? ?? {};
-          for (final pair in values.entries) {
-            final fieldName = pair.key.toString();
-            final fieldValue = pair.value.toString();
-
-            // Find field_id by name
-            final fieldRows = await db.query(
-              'fields',
-              where: 'timeline_id = ? AND name = ?',
-              whereArgs: [timelineId, fieldName],
-            );
-
-            if (fieldRows.isNotEmpty) {
-              final fieldId = fieldRows.first['id'] as int;
-              await db.rawInsert(
-                'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
-                [entryId, fieldId, fieldValue],
-              );
-            }
-          }
-        }
-      }
-      print('Synced from Firebase successfully!');
-    } catch (e) {
-      print('Sync error: $e');
-    }
-  }
-
-// Call this only when user explicitly wants to backup
-Future<void> backupToFirebase() async {
-  final timelines = await getTimelines();
-  
-  for (final timeline in timelines) {
-    final timelineId = timeline.id;
-    if (timelineId == null) continue;
-    
-    final firebaseDocId = await FirebaseHelper.instance
-        .saveTimeline(timeline.name, timelineId);
-    
-    final fields = await getFields(timelineId);
-    for (final field in fields) {
-      await FirebaseHelper.instance
-          .saveField(firebaseDocId, field.name, field.type);
-    }
-    
-    final entries = await getEntries(timelineId);
-    for (final entry in entries) {
-      final entryId = entry.id;
-      if (entryId == null) continue;
-      
-    /*  await FirebaseHelper.instance
-          .saveEntry(firebaseDocId, entryId, entry.createdAt, entry.isFavorite);
-    */
-        await FirebaseHelper.instance.saveEntry(
-      firebaseDocId,
-      entryId,
-      {
-        'created_at': entry.createdAt.toString(),
-        'is_favorite': entry.isFavorite.toString(),
-      },
-    );  
-      final values = await getValues(entryId);
-      for (final value in values) {
-        final fieldRows = await (await database).query(
-          'fields', where: 'id = ?', whereArgs: [value.fieldId]);
-        if (fieldRows.isNotEmpty) {
-          final fieldName = fieldRows.first['name'] as String;
-        /*  await FirebaseHelper.instance
-              .saveValue(timelineId, entryId, fieldName, value.value);
-        */
-        await FirebaseHelper.instance
-    .saveValue(timelineId.toString(), entryId, fieldName, value.value);
-        }
-      }
-    }
-  }
-}
-
-
-
-Future<void> deleteTimeline(int timelineId) async {
+  Future<void> deleteTimeline(int timelineId) async {
     final db = await database;
-    
-    // Get Firebase doc ID BEFORE deleting locally!
-    final firebaseDocId = await getFirebaseDocId(timelineId);
-    
     final entries = await getEntries(timelineId);
 
     for (final entry in entries) {
@@ -694,9 +430,6 @@ Future<void> deleteTimeline(int timelineId) async {
       whereArgs: [timelineId],
     );
     await db.delete('timelines', where: 'id = ?', whereArgs: [timelineId]);
-
-   // Also delete from Firebase!
-    await FirebaseHelper.instance.deleteTimeline(firebaseDocId);
   }
 
   Future<Map<String, int>> getTimelineStats(int timelineId) async {
@@ -851,7 +584,9 @@ Future<void> deleteTimeline(int timelineId) async {
       for (final timelineRaw in timelinesRaw) {
         if (timelineRaw is! Map) continue;
 
-        final sourceTimelineName = (timelineRaw['name'] ?? '').toString().trim();
+        final sourceTimelineName = (timelineRaw['name'] ?? '')
+            .toString()
+            .trim();
         if (sourceTimelineName.isEmpty) continue;
         final timelineName = canonicalTimelineName(sourceTimelineName);
 
@@ -1074,48 +809,6 @@ Future<void> deleteTimeline(int timelineId) async {
         .join('|');
   }
 
-  Future<void> backupSelectedToFirebase(List<Timeline> timelines) async {
-  for (final timeline in timelines) {
-    final timelineId = timeline.id;
-    if (timelineId == null) continue;
-
-    final firebaseDocId = await FirebaseHelper.instance
-        .saveTimeline(timeline.name, timelineId);
-
-    final fields = await getFields(timelineId);
-    for (final field in fields) {
-      await FirebaseHelper.instance
-          .saveField(firebaseDocId, field.name, field.type);
-    }
-
-    final entries = await getEntries(timelineId);
-    for (final entry in entries) {
-      final entryId = entry.id;
-      if (entryId == null) continue;
-
-      await FirebaseHelper.instance.saveEntry(
-        firebaseDocId,
-        entryId,
-        {
-          'created_at': entry.createdAt.toString(),
-          'is_favorite': entry.isFavorite.toString(),
-        },
-      );
-
-      final values = await getValues(entryId);
-      for (final value in values) {
-        final fieldRows = await (await database).query(
-          'fields', where: 'id = ?', whereArgs: [value.fieldId]);
-        if (fieldRows.isNotEmpty) {
-          final fieldName = fieldRows.first['name'] as String;
-          await FirebaseHelper.instance
-              .saveValue(timelineId.toString(), entryId, fieldName, value.value);
-        }
-      }
-    }
-  }
-}
-
   // Reads existing entries and builds indexes for duplicate detection.
   Future<_EntryDuplicateIndex> _buildEntryDuplicateIndex({
     required Transaction txn,
@@ -1175,359 +868,363 @@ Future<void> deleteTimeline(int timelineId) async {
     );
   }
 
-
-/// Photo library permission options shared by the photo import and backfill.
-/// `mediaLocation` lets Android read the GPS data stored in each photo.
-static const PermissionRequestOption photoPermissionOption =
-    PermissionRequestOption(
-  androidPermission: AndroidPermission(
-    type: RequestType.image,
-    mediaLocation: true,
-  ),
-);
-
-/// Scans the photos the app can see and adds their locations to the
-/// "Places" timeline. Only the GPS coordinates and the date of each photo
-/// are read; the photos themselves are never copied or stored.
-///
-/// Safe to run again: photos that were already imported are skipped, so new
-/// photos (or newly shared ones under limited access) get added.
-///
-/// Location services are NOT needed here. The coordinates come from the
-/// photo's own metadata, and turning coordinates into a city name uses the
-/// system geocoder, which works without location permission.
-Future<PhotoImportResult> importFromPhotos() async {
-  final permission = await PhotoManager.requestPermissionExtend(
-    requestOption: photoPermissionOption,
-  );
-  if (!permission.hasAccess) {
-    print('Photo permission denied!');
-    return const PhotoImportResult(permissionGranted: false);
-  }
-
-  // The "all photos" album holds every photo the app can see (only the
-  // selected ones under limited access), so no need to walk every album.
-  final albums = await PhotoManager.getAssetPathList(
-    type: RequestType.image,
-    onlyAll: true,
-  );
-  final List<AssetEntity> photos = [];
-  if (albums.isNotEmpty) {
-    final album = albums.first;
-    final total = await album.assetCountAsync;
-    const pageSize = 500;
-    for (var start = 0; start < total; start += pageSize) {
-      photos.addAll(
-        await album.getAssetListRange(start: start, end: start + pageSize),
+  /// Photo library permission options shared by the photo import and backfill.
+  /// `mediaLocation` lets Android read the GPS data stored in each photo.
+  static const PermissionRequestOption photoPermissionOption =
+      PermissionRequestOption(
+        androidPermission: AndroidPermission(
+          type: RequestType.image,
+          mediaLocation: true,
+        ),
       );
+
+  /// Scans the photos the app can see and adds their locations to the
+  /// "Places" timeline. Only the GPS coordinates and the date of each photo
+  /// are read; the photos themselves are never copied or stored.
+  ///
+  /// Safe to run again: photos that were already imported are skipped, so new
+  /// photos (or newly shared ones under limited access) get added.
+  ///
+  /// Location services are NOT needed here. The coordinates come from the
+  /// photo's own metadata, and turning coordinates into a city name uses the
+  /// system geocoder, which works without location permission.
+  Future<PhotoImportResult> importFromPhotos() async {
+    final permission = await PhotoManager.requestPermissionExtend(
+      requestOption: photoPermissionOption,
+    );
+    if (!permission.hasAccess) {
+      print('Photo permission denied!');
+      return const PhotoImportResult(permissionGranted: false);
     }
-  }
-  print('Photos found: ${photos.length}');
 
-  final db = await database;
+    // The "all photos" album holds every photo the app can see (only the
+    // selected ones under limited access), so no need to walk every album.
+    final albums = await PhotoManager.getAssetPathList(
+      type: RequestType.image,
+      onlyAll: true,
+    );
+    final List<AssetEntity> photos = [];
+    if (albums.isNotEmpty) {
+      final album = albums.first;
+      final total = await album.assetCountAsync;
+      const pageSize = 500;
+      for (var start = 0; start < total; start += pageSize) {
+        photos.addAll(
+          await album.getAssetListRange(start: start, end: start + pageSize),
+        );
+      }
+    }
+    print('Photos found: ${photos.length}');
 
-  // Reuse "Places" (or the legacy name) and remember which photos are already in
-  // it (matched by the photo's exact creation time).
-  int? timelineId;
-  final Map<String, int> fieldIds = {};
-  final Set<int> importedTimestamps = {};
-  var existing = await db.query(
-    'timelines',
-    where: 'LOWER(TRIM(name)) = ?',
-    whereArgs: ['places'],
-    limit: 1,
-  );
-  if (existing.isEmpty) {
-    existing = await db.query(
+    final db = await database;
+
+    // Reuse "Places" (or the legacy name) and remember which photos are already in
+    // it (matched by the photo's exact creation time).
+    int? timelineId;
+    final Map<String, int> fieldIds = {};
+    final Set<int> importedTimestamps = {};
+    var existing = await db.query(
       'timelines',
       where: 'LOWER(TRIM(name)) = ?',
-      whereArgs: ['my places'],
+      whereArgs: ['places'],
       limit: 1,
     );
-    if (existing.isNotEmpty) {
-      await db.update(
+    if (existing.isEmpty) {
+      existing = await db.query(
         'timelines',
-        {'name': 'Places'},
-        where: 'id = ?',
-        whereArgs: [existing.first['id']],
+        where: 'LOWER(TRIM(name)) = ?',
+        whereArgs: ['my places'],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        await db.update(
+          'timelines',
+          {'name': 'Places'},
+          where: 'id = ?',
+          whereArgs: [existing.first['id']],
+        );
+      }
+    }
+    if (existing.isNotEmpty) {
+      timelineId = existing.first['id'] as int;
+      final fields = await db.query(
+        'fields',
+        where: 'timeline_id = ?',
+        whereArgs: [timelineId],
+      );
+      for (final f in fields) {
+        fieldIds[_normalizeKey(f['name'] as String)] = f['id'] as int;
+      }
+      final entries = await db.query(
+        'entries',
+        columns: ['created_at'],
+        where: 'timeline_id = ?',
+        whereArgs: [timelineId],
+      );
+      for (final e in entries) {
+        final createdAt = e['created_at'];
+        if (createdAt is int) importedTimestamps.add(createdAt);
+      }
+    }
+
+    // Creates the timeline and any missing fields the first time a new place
+    // is found, so an import with no results doesn't leave an empty timeline.
+    Future<int> ensureTimeline() async {
+      timelineId ??= await db.insert('timelines', {'name': 'Places'});
+      const fields = {
+        'date': 'Date',
+        'country': 'Country',
+        'state': 'State',
+        'city': 'City',
+        'latitude': 'Latitude',
+        'longitude': 'Longitude',
+      };
+      for (final field in fields.entries) {
+        fieldIds[field.key] ??= await db.insert('fields', {
+          'timeline_id': timelineId,
+          'name': field.value,
+          'type': 'text',
+        });
+      }
+      return timelineId!;
+    }
+
+    final Map<String, Map<String, String>> geocodeCache = {};
+    int withLocation = 0;
+    int added = 0;
+    int alreadyImported = 0;
+    // Photos taken in the same second as another photo in this scan (usually a
+    // burst). Creation times only have one-second precision, so these would be
+    // identical entries; only the first one is kept.
+    int sameMoment = 0;
+    final Set<int> timestampsThisScan = {};
+
+    for (final photo in photos) {
+      try {
+        final latLng = await photo.latlngAsync();
+        // Some Android versions report 0,0 instead of "no location".
+        if (latLng == null || (latLng.latitude == 0 && latLng.longitude == 0)) {
+          continue;
+        }
+        withLocation++;
+
+        final createdAt = photo.createDateTime.millisecondsSinceEpoch;
+        if (timestampsThisScan.contains(createdAt)) {
+          sameMoment++;
+          continue;
+        }
+        if (importedTimestamps.contains(createdAt)) {
+          timestampsThisScan.add(createdAt);
+          alreadyImported++;
+          continue;
+        }
+
+        final lat = latLng.latitude;
+        final lng = latLng.longitude;
+
+        String country = 'Unknown';
+        String state = 'Unknown';
+        String city = 'Unknown';
+        // Round coordinates to ~1km precision to group nearby photos together
+        final cacheKey = '${lat.toStringAsFixed(2)},${lng.toStringAsFixed(2)}';
+
+        if (geocodeCache.containsKey(cacheKey)) {
+          country = geocodeCache[cacheKey]!['country']!;
+          state = geocodeCache[cacheKey]!['state']!;
+          city = geocodeCache[cacheKey]!['city']!;
+        } else {
+          try {
+            final placemarks = await placemarkFromCoordinates(lat, lng);
+            if (placemarks.isNotEmpty) {
+              final place = placemarks.first;
+              country = place.country ?? 'Unknown';
+              state = place.administrativeArea ?? 'Unknown';
+              city = place.locality ?? place.administrativeArea ?? 'Unknown';
+            }
+            geocodeCache[cacheKey] = {
+              'country': country,
+              'state': state,
+              'city': city,
+            };
+            // Small delay only for actual network calls
+            await Future.delayed(const Duration(milliseconds: 500));
+          } catch (e) {
+            print('Geocoding failed for $lat, $lng: $e');
+            geocodeCache[cacheKey] = {
+              'country': country,
+              'state': state,
+              'city': city,
+            };
+          }
+        }
+        final date = photo.createDateTime.toIso8601String().split('T').first;
+
+        final tId = await ensureTimeline();
+        final entryId = await db.insert('entries', {
+          'timeline_id': tId,
+          'created_at': createdAt,
+          'is_favorite': 0,
+        });
+
+        final values = {
+          'date': date,
+          'country': country,
+          'state': state,
+          'city': city,
+          'latitude': lat.toString(),
+          'longitude': lng.toString(),
+        };
+        for (final v in values.entries) {
+          await db.rawInsert(
+            'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
+            [entryId, fieldIds[v.key], v.value],
+          );
+        }
+        importedTimestamps.add(createdAt);
+        timestampsThisScan.add(createdAt);
+        added++;
+      } catch (e) {
+        print('Error processing photo: $e');
+        continue;
+      }
+    }
+
+    print(
+      'Scanned ${photos.length} photos, $withLocation with location, '
+      'added $added new places, $alreadyImported already imported, '
+      '$sameMoment taken at the same time as another photo.',
+    );
+    return PhotoImportResult(
+      permissionGranted: true,
+      limitedAccess: permission == PermissionState.limited,
+      photosScanned: photos.length,
+      photosWithLocation: withLocation,
+      placesAdded: added,
+      alreadyImported: alreadyImported,
+      sameMomentSkipped: sameMoment,
+    );
+  }
+
+  /// Adds latitude/longitude to existing "Places" entries that were
+  /// imported before coordinates were being saved. Matches each existing
+  /// entry back to its original photo using the exact creation timestamp,
+  /// which is stored for both.
+  Future<int> backfillPhotoCoordinates() async {
+    final db = await database;
+
+    var existing = await db.query(
+      'timelines',
+      where: 'LOWER(TRIM(name)) = ?',
+      whereArgs: ['places'],
+    );
+    if (existing.isEmpty) {
+      existing = await db.query(
+        'timelines',
+        where: 'LOWER(TRIM(name)) = ?',
+        whereArgs: ['my places'],
       );
     }
-  }
-  if (existing.isNotEmpty) {
-    timelineId = existing.first['id'] as int;
-    final fields = await db.query(
+    if (existing.isEmpty) {
+      print('Places does not exist yet - nothing to backfill.');
+      return 0;
+    }
+    final timelineId = existing.first['id'] as int;
+
+    final existingFields = await db.query(
       'fields',
       where: 'timeline_id = ?',
       whereArgs: [timelineId],
     );
-    for (final f in fields) {
-      fieldIds[_normalizeKey(f['name'] as String)] = f['id'] as int;
+    int? latFieldId;
+    int? lngFieldId;
+    for (final f in existingFields) {
+      if (_normalizeKey(f['name'] as String) == 'latitude') {
+        latFieldId = f['id'] as int;
+      }
+      if (_normalizeKey(f['name'] as String) == 'longitude') {
+        lngFieldId = f['id'] as int;
+      }
     }
-    final entries = await db.query(
+    latFieldId ??= await db.insert('fields', {
+      'timeline_id': timelineId,
+      'name': 'Latitude',
+      'type': 'text',
+    });
+    lngFieldId ??= await db.insert('fields', {
+      'timeline_id': timelineId,
+      'name': 'Longitude',
+      'type': 'text',
+    });
+
+    final existingEntries = await db.query(
       'entries',
-      columns: ['created_at'],
       where: 'timeline_id = ?',
       whereArgs: [timelineId],
     );
-    for (final e in entries) {
-      final createdAt = e['created_at'];
-      if (createdAt is int) importedTimestamps.add(createdAt);
+    final entryIdByTimestamp = <int, int>{};
+    for (final e in existingEntries) {
+      entryIdByTimestamp[e['created_at'] as int] = e['id'] as int;
     }
-  }
 
-  // Creates the timeline and any missing fields the first time a new place
-  // is found, so an import with no results doesn't leave an empty timeline.
-  Future<int> ensureTimeline() async {
-    timelineId ??= await db.insert('timelines', {'name': 'Places'});
-    const fields = {
-      'date': 'Date',
-      'country': 'Country',
-      'state': 'State',
-      'city': 'City',
-      'latitude': 'Latitude',
-      'longitude': 'Longitude',
-    };
-    for (final field in fields.entries) {
-      fieldIds[field.key] ??= await db.insert('fields', {
-        'timeline_id': timelineId,
-        'name': field.value,
-        'type': 'text',
-      });
+    final existingCoordValues = await db.query(
+      'values',
+      where: 'field_id = ?',
+      whereArgs: [latFieldId],
+    );
+    final entriesWithCoords = existingCoordValues
+        .map((v) => v['entry_id'] as int)
+        .toSet();
+
+    final permission = await PhotoManager.requestPermissionExtend(
+      requestOption: photoPermissionOption,
+    );
+    if (!permission.hasAccess) {
+      print('Photo permission denied during backfill!');
+      return 0;
     }
-    return timelineId!;
-  }
 
-  final Map<String, Map<String, String>> geocodeCache = {};
-  int withLocation = 0;
-  int added = 0;
-  int alreadyImported = 0;
-  // Photos taken in the same second as another photo in this scan (usually a
-  // burst). Creation times only have one-second precision, so these would be
-  // identical entries; only the first one is kept.
-  int sameMoment = 0;
-  final Set<int> timestampsThisScan = {};
-
-  for (final photo in photos) {
-    try {
-      final latLng = await photo.latlngAsync();
-      // Some Android versions report 0,0 instead of "no location".
-      if (latLng == null ||
-          (latLng.latitude == 0 && latLng.longitude == 0)) {
-        continue;
-      }
-      withLocation++;
-
-      final createdAt = photo.createDateTime.millisecondsSinceEpoch;
-      if (timestampsThisScan.contains(createdAt)) {
-        sameMoment++;
-        continue;
-      }
-      if (importedTimestamps.contains(createdAt)) {
-        timestampsThisScan.add(createdAt);
-        alreadyImported++;
-        continue;
-      }
-
-      final lat = latLng.latitude;
-      final lng = latLng.longitude;
-
-      String country = 'Unknown';
-      String state = 'Unknown';
-      String city = 'Unknown';
-      // Round coordinates to ~1km precision to group nearby photos together
-      final cacheKey = '${lat.toStringAsFixed(2)},${lng.toStringAsFixed(2)}';
-
-      if (geocodeCache.containsKey(cacheKey)) {
-        country = geocodeCache[cacheKey]!['country']!;
-        state = geocodeCache[cacheKey]!['state']!;
-        city = geocodeCache[cacheKey]!['city']!;
-      } else {
-        try {
-          final placemarks = await placemarkFromCoordinates(lat, lng);
-          if (placemarks.isNotEmpty) {
-            final place = placemarks.first;
-            country = place.country ?? 'Unknown';
-            state = place.administrativeArea ?? 'Unknown';
-            city = place.locality ?? place.administrativeArea ?? 'Unknown';
-          }
-          geocodeCache[cacheKey] = {
-            'country': country,
-            'state': state,
-            'city': city,
-          };
-          // Small delay only for actual network calls
-          await Future.delayed(const Duration(milliseconds: 500));
-        } catch (e) {
-          print('Geocoding failed for $lat, $lng: $e');
-          geocodeCache[cacheKey] = {
-            'country': country,
-            'state': state,
-            'city': city,
-          };
+    final albums = await PhotoManager.getAssetPathList(type: RequestType.image);
+    if (albums.isEmpty) return 0;
+    final List<AssetEntity> photos = [];
+    for (final album in albums) {
+      final assets = await album.getAssetListRange(start: 0, end: 1000);
+      for (final asset in assets) {
+        if (!photos.any((p) => p.id == asset.id)) {
+          photos.add(asset);
         }
       }
-      final date = photo.createDateTime.toIso8601String().split('T').first;
+    }
 
-      final tId = await ensureTimeline();
-      final entryId = await db.insert('entries', {
-        'timeline_id': tId,
-        'created_at': createdAt,
-        'is_favorite': 0,
-      });
+    int backfilled = 0;
+    for (final photo in photos) {
+      try {
+        final timestamp = photo.createDateTime.millisecondsSinceEpoch;
+        final entryId = entryIdByTimestamp[timestamp];
+        if (entryId == null) continue;
+        if (entriesWithCoords.contains(entryId)) continue;
 
-      final values = {
-        'date': date,
-        'country': country,
-        'state': state,
-        'city': city,
-        'latitude': lat.toString(),
-        'longitude': lng.toString(),
-      };
-      for (final v in values.entries) {
+        final latLng = await photo.latlngAsync();
+        if (latLng == null) continue;
+        final lat = latLng.latitude;
+        final lng = latLng.longitude;
+
         await db.rawInsert(
           'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
-          [entryId, fieldIds[v.key], v.value],
+          [entryId, latFieldId, lat.toString()],
         );
-      }
-      importedTimestamps.add(createdAt);
-      timestampsThisScan.add(createdAt);
-      added++;
-    } catch (e) {
-      print('Error processing photo: $e');
-      continue;
-    }
-  }
-
-  print('Scanned ${photos.length} photos, $withLocation with location, '
-      'added $added new places, $alreadyImported already imported, '
-      '$sameMoment taken at the same time as another photo.');
-  return PhotoImportResult(
-    permissionGranted: true,
-    limitedAccess: permission == PermissionState.limited,
-    photosScanned: photos.length,
-    photosWithLocation: withLocation,
-    placesAdded: added,
-    alreadyImported: alreadyImported,
-    sameMomentSkipped: sameMoment,
-  );
-}
-
-/// Adds latitude/longitude to existing "Places" entries that were
-/// imported before coordinates were being saved. Matches each existing
-/// entry back to its original photo using the exact creation timestamp,
-/// which is stored for both.
-Future<int> backfillPhotoCoordinates() async {
-  final db = await database;
-
-  var existing = await db.query(
-    'timelines',
-    where: 'LOWER(TRIM(name)) = ?',
-    whereArgs: ['places'],
-  );
-  if (existing.isEmpty) {
-    existing = await db.query(
-      'timelines',
-      where: 'LOWER(TRIM(name)) = ?',
-      whereArgs: ['my places'],
-    );
-  }
-  if (existing.isEmpty) {
-    print('Places does not exist yet - nothing to backfill.');
-    return 0;
-  }
-  final timelineId = existing.first['id'] as int;
-
-  final existingFields = await db.query(
-    'fields',
-    where: 'timeline_id = ?',
-    whereArgs: [timelineId],
-  );
-  int? latFieldId;
-  int? lngFieldId;
-  for (final f in existingFields) {
-    if (_normalizeKey(f['name'] as String) == 'latitude') {
-      latFieldId = f['id'] as int;
-    }
-    if (_normalizeKey(f['name'] as String) == 'longitude') {
-      lngFieldId = f['id'] as int;
-    }
-  }
-  latFieldId ??= await db.insert('fields', {
-    'timeline_id': timelineId, 'name': 'Latitude', 'type': 'text',
-  });
-  lngFieldId ??= await db.insert('fields', {
-    'timeline_id': timelineId, 'name': 'Longitude', 'type': 'text',
-  });
-
-  final existingEntries = await db.query(
-    'entries',
-    where: 'timeline_id = ?',
-    whereArgs: [timelineId],
-  );
-  final entryIdByTimestamp = <int, int>{};
-  for (final e in existingEntries) {
-    entryIdByTimestamp[e['created_at'] as int] = e['id'] as int;
-  }
-
-  final existingCoordValues = await db.query(
-    'values',
-    where: 'field_id = ?',
-    whereArgs: [latFieldId],
-  );
-  final entriesWithCoords =
-      existingCoordValues.map((v) => v['entry_id'] as int).toSet();
-
-  final permission = await PhotoManager.requestPermissionExtend(
-    requestOption: photoPermissionOption,
-  );
-  if (!permission.hasAccess) {
-    print('Photo permission denied during backfill!');
-    return 0;
-  }
-
-  final albums = await PhotoManager.getAssetPathList(type: RequestType.image);
-  if (albums.isEmpty) return 0;
-  final List<AssetEntity> photos = [];
-  for (final album in albums) {
-    final assets = await album.getAssetListRange(start: 0, end: 1000);
-    for (final asset in assets) {
-      if (!photos.any((p) => p.id == asset.id)) {
-        photos.add(asset);
+        await db.rawInsert(
+          'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
+          [entryId, lngFieldId, lng.toString()],
+        );
+        backfilled++;
+      } catch (e) {
+        print('Error backfilling photo coordinates: $e');
+        continue;
       }
     }
+    print('Backfilled coordinates for $backfilled entries!');
+    return backfilled;
   }
-
-  int backfilled = 0;
-  for (final photo in photos) {
-    try {
-      final timestamp = photo.createDateTime.millisecondsSinceEpoch;
-      final entryId = entryIdByTimestamp[timestamp];
-      if (entryId == null) continue;
-      if (entriesWithCoords.contains(entryId)) continue;
-
-      final latLng = await photo.latlngAsync();
-      if (latLng == null) continue;
-      final lat = latLng.latitude;
-      final lng = latLng.longitude;
-
-      await db.rawInsert(
-        'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
-        [entryId, latFieldId, lat.toString()],
-      );
-      await db.rawInsert(
-        'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
-        [entryId, lngFieldId, lng.toString()],
-      );
-      backfilled++;
-    } catch (e) {
-      print('Error backfilling photo coordinates: $e');
-      continue;
-    }
-  }
-  print('Backfilled coordinates for $backfilled entries!');
-  return backfilled;
-}
-  
 }
 
 enum ImportMode { replaceAll, mergeSkipDuplicates, mergeUpdateDuplicates }
@@ -1548,9 +1245,7 @@ class ImportResult {
     this.skippedEntries = 0,
     this.updatedEntries = 0,
   });
-
 }
-
 
 class _EntryDuplicateIndex {
   final Map<String, int> entryIdByName;

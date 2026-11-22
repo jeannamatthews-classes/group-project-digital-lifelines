@@ -3,10 +3,7 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  cloud_firestore
   file_saver
-  firebase_auth
-  firebase_core
   flutter_ble_peripheral
   geolocator_windows
   permission_handler_windows

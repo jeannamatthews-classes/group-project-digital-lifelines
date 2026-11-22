@@ -502,16 +502,17 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
 
   // Reads bytes and decodes with robust encoding detection.
   Future<String?> _readPickedText(PlatformFile selected) async {
+    final bytes = await _readPickedBytes(selected);
+    if (bytes == null) return null;
+    return _decodeTextWithFallback(bytes);
+  }
+
+  Future<List<int>?> _readPickedBytes(PlatformFile selected) async {
     if (selected.path != null && selected.path!.isNotEmpty) {
-      final bytes = await File(selected.path!).readAsBytes();
-      return _decodeTextWithFallback(bytes);
+      return File(selected.path!).readAsBytes();
     }
 
-    final bytes = selected.bytes;
-    if (bytes == null) {
-      return null;
-    }
-    return _decodeTextWithFallback(bytes);
+    return selected.bytes;
   }
 
   // Handles UTF-8/UTF-16/BOM/latin1 for external JSON files.

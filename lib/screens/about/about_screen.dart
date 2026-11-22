@@ -118,23 +118,56 @@ class _InfoCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'What is Digital Lifelines?',
+            'Frequently Asked Questions',
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
-          SizedBox(height: 6),
-          Text(
-            'Digital Lifelines is a flexible journaling app where each lifeline can have custom fields. Save entries quickly, mark favorites, and keep your records offline.',
-            style: TextStyle(color: AppColors.mutedText, height: 1.35),
+          SizedBox(height: 4),
+          _FaqItem(
+            question: 'What is Digital Lifelines?',
+            answer:
+                'Digital Lifelines is a flexible journaling app where each '
+                'lifeline can have custom fields. Save entries quickly, mark '
+                'favorites, and keep your records offline.',
           ),
-          SizedBox(height: 12),
-          Text('How it works', style: TextStyle(fontWeight: FontWeight.w700)),
-          SizedBox(height: 6),
-          Text(
-            '1) Create lifelines and define fields\n2) Record life points and mark favorites\n3) Export each lifeline as JSON in a ZIP, or import JSON for backup and migration',
-            style: TextStyle(color: AppColors.mutedText, height: 1.35),
+          Divider(height: 1),
+          _FaqItem(
+            question: 'How does it work?',
+            answer:
+                '1) Create lifelines and define fields\n'
+                '2) Record life points and mark favorites\n'
+                '3) Export each lifeline as JSON in a ZIP, or import JSON '
+                'for backup and migration',
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FaqItem extends StatelessWidget {
+  final String question;
+  final String answer;
+
+  const _FaqItem({required this.question, required this.answer});
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(left: 12, right: 12, bottom: 14),
+      title: Text(
+        question,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      ),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            answer,
+            style: const TextStyle(color: AppColors.mutedText, height: 1.35),
+          ),
+        ),
+      ],
     );
   }
 }

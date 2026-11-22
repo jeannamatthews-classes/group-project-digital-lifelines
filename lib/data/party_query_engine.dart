@@ -150,6 +150,33 @@ Future<String?> computeSingleOccurrenceFieldValue({
   return singleOnes.isEmpty ? null : singleOnes.first.key;
 }
 
+Future<String?> computeHighestRatedEntryFieldValue({
+  required String timelineName,
+  required String ratingField,
+  required String targetField,
+}) async {
+  final rows = await _loadRowsByFieldName(timelineName);
+  Map<String, String>? highestRatedRow;
+  var highestRating = double.negativeInfinity;
+  for (final row in rows) {
+    final ratingText = row[ratingField.toLowerCase()]?.trim() ?? '';
+    final rating =
+        double.tryParse(ratingText) ??
+        (ratingText.contains('★')
+            ? (ratingText.split('★').length - 1).toDouble()
+            : null);
+    final value = row[targetField.toLowerCase()]?.trim() ?? '';
+    if (rating == null || value.isEmpty || value.toLowerCase() == 'unknown') {
+      continue;
+    }
+    if (rating > highestRating) {
+      highestRating = rating;
+      highestRatedRow = row;
+    }
+  }
+  return highestRatedRow?[targetField.toLowerCase()];
+}
+
 /// Like computeMostFrequentFieldValue, but only considers entries from a
 /// specific month, and excludes a specific value from the target field
 /// (e.g. "most common city in December photos, excluding New York").
@@ -340,6 +367,12 @@ Future<String?> runQueryForQuestion(PartyQuestion question) async {
             targetField: fieldName,
             filterMonth: question.filterMonth,
             excludeValue: question.excludeValue,
+          ),
+        'highestRatedEntryFieldValue' =>
+          await computeHighestRatedEntryFieldValue(
+            timelineName: timelineName,
+            ratingField: 'Rating',
+            targetField: fieldName,
           ),
         'farthestFromPotsdam' => await computeFarthestFromPotsdam(
           timelineName: timelineName,
