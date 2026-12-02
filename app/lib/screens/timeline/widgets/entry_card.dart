@@ -79,8 +79,8 @@ class EntryCard extends StatelessWidget {
                       color: (isSpotify || isGoodreads)
                           ? const Color(0xFF1DB954).withValues(alpha: 0.15)
                           : (entry.isFavorite
-                              ? AppColors.accent.withValues(alpha: 0.15)
-                              : AppColors.primary.withValues(alpha: 0.1)),
+                                ? AppColors.accent.withValues(alpha: 0.15)
+                                : AppColors.primary.withValues(alpha: 0.1)),
                       shape: BoxShape.circle,
                     ),
                     child: (isSpotify || isGoodreads)
@@ -97,13 +97,13 @@ class EntryCard extends StatelessWidget {
                             isMusic
                                 ? Icons.music_note_rounded
                                 : (entry.isFavorite
-                                    ? Icons.star_rounded
-                                    : Icons.label_important_rounded),
+                                      ? Icons.star_rounded
+                                      : Icons.label_important_rounded),
                             color: isMusic
                                 ? const Color(0xFFE91E63)
                                 : (entry.isFavorite
-                                    ? AppColors.accent
-                                    : AppColors.primary),
+                                      ? AppColors.accent
+                                      : AppColors.primary),
                             size: 20,
                           ),
                   ),

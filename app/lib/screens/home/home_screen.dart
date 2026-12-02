@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../../database/db_helper.dart';
 import '../../models/timeline.dart';
 import '../../theme/app_theme.dart';
-import 'create_timeline_screen.dart';
+import '../combined_analytics/combined_analytics_screen.dart';
+import '../places/places_map_screen.dart';
+import '../spotify/spotify_stats_screen.dart';
 import '../timeline/timeline_screen.dart';
+import 'create_timeline_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,8 +18,11 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final DBHelper _dbHelper = DBHelper.instance;
+
   List<Timeline> _timelines = [];
+
   Map<int, _TimelineStats> _statsByTimelineId = {};
+
   bool _isLoading = true;
 
   @override
@@ -28,18 +34,28 @@ class _HomeScreenState extends State<HomeScreen> {
   // Loads timelines and their aggregate counts for dashboard cards.
   Future<void> _loadTimelines() async {
     final timelines = await _dbHelper.getTimelines();
+
     final stats = <int, _TimelineStats>{};
+
     for (final timeline in timelines) {
       final id = timeline.id;
-      if (id == null) continue;
+
+      if (id == null) {
+        continue;
+      }
+
       final result = await _dbHelper.getTimelineStats(id);
+
       stats[id] = _TimelineStats(
         totalEntries: result['total'] ?? 0,
         favoriteEntries: result['favorites'] ?? 0,
       );
     }
 
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
+
     setState(() {
       _timelines = timelines;
       _statsByTimelineId = stats;
@@ -65,15 +81,57 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       MaterialPageRoute(builder: (_) => TimelineScreen(timeline: timeline)),
     );
+
     await _loadTimelines();
+  }
+
+  bool get _hasCombinedAnalytics {
+    final names = _timelines
+        .map((timeline) => timeline.name.trim().toLowerCase())
+        .toSet();
+
+    return names.contains('spotify streaming history') &&
+        names.contains('my places');
+  }
+
+  Future<void> _openCombinedAnalytics() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CombinedAnalyticsScreen()),
+    );
+  }
+
+  // Opens analytics for lifelines that currently support analytics.
+  Future<void> _openAnalytics(Timeline timeline) async {
+    final name = timeline.name.trim().toLowerCase();
+
+    if (name == 'spotify streaming history') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const SpotifyStatsScreen()),
+      );
+
+      return;
+    }
+
+    if (name == 'my places') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PlacesMapScreen()),
+      );
+    }
   }
 
   // Renames a timeline in place.
   Future<void> _editTimeline(Timeline timeline) async {
     final id = timeline.id;
-    if (id == null) return;
+
+    if (id == null) {
+      return;
+    }
 
     final controller = TextEditingController(text: timeline.name);
+
     final newName = await showDialog<String>(
       context: context,
       builder: (context) {
@@ -99,18 +157,25 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+
     controller.dispose();
 
-    if (newName == null || newName.isEmpty) return;
+    if (newName == null || newName.isEmpty) {
+      return;
+    }
 
     await _dbHelper.updateTimelineName(timelineId: id, name: newName);
+
     await _loadTimelines();
   }
 
   // Deletes timeline with all child entries/values after confirmation.
   Future<void> _deleteTimeline(Timeline timeline) async {
     final id = timeline.id;
-    if (id == null) return;
+
+    if (id == null) {
+      return;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -137,10 +202,94 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      return;
+    }
 
     await _dbHelper.deleteTimeline(id);
+
     await _loadTimelines();
+  }
+
+  Widget _buildCombinedAnalyticsCard() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              AppColors.primary.withValues(alpha: 0.12),
+              AppColors.primary.withValues(alpha: 0.04),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: 0.18),
+            width: 1.5,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: _openCombinedAnalytics,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              child: Row(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Icon(
+                      Icons.hub_outlined,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Combined Analytics',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.appBarText,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        SizedBox(height: 5),
+                        Text(
+                          'Discover connections between your Lifelines.',
+                          style: TextStyle(
+                            color: AppColors.mutedText,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.primary,
+                    size: 28,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -209,17 +358,32 @@ class _HomeScreenState extends State<HomeScreen> {
           ? _EmptyHomeState(onCreate: _openCreateTimeline)
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 94),
-              itemCount: _timelines.length,
+              itemCount: _timelines.length + (_hasCombinedAnalytics ? 1 : 0),
               itemBuilder: (context, index) {
-                final timeline = _timelines[index];
+                if (_hasCombinedAnalytics && index == 0) {
+                  return _buildCombinedAnalyticsCard();
+                }
+
+                final timelineIndex = _hasCombinedAnalytics ? index - 1 : index;
+                final timeline = _timelines[timelineIndex];
+
                 final stats =
                     _statsByTimelineId[timeline.id] ??
                     const _TimelineStats(totalEntries: 0, favoriteEntries: 0);
 
-                final isSpotify = timeline.name.toLowerCase().contains('spotify');
-                final isMusic = timeline.name.toLowerCase().contains('music');
-                final isGoodreads =
-                  timeline.name.toLowerCase().contains('goodreads');
+                final lowerName = timeline.name.toLowerCase();
+
+                final isSpotify = lowerName.contains('spotify');
+
+                final isMusic = lowerName.contains('music');
+
+                final isGoodreads = lowerName.contains('goodreads');
+
+                final normalizedName = timeline.name.trim().toLowerCase();
+
+                final hasAnalytics =
+                    normalizedName == 'spotify streaming history' ||
+                    normalizedName == 'my places';
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -263,36 +427,42 @@ class _HomeScreenState extends State<HomeScreen> {
                                             const Color(0xFF191414),
                                           ]
                                         : (isGoodreads
-                                            ? [
-                                                const Color(0xFF8D6E63),
-                                                const Color(0xFF4E342E),
-                                              ]
-                                            : (isMusic
-                                            ? [
-                                                const Color(0xFFE91E63),
-                                                const Color(0xFF9C27B0),
-                                              ]
-                                            : [
-                                                AppColors.primary,
-                                                AppColors.primary
-                                                    .withValues(alpha: 0.7),
-                                              ])),
+                                              ? [
+                                                  const Color(0xFF8D6E63),
+                                                  const Color(0xFF4E342E),
+                                                ]
+                                              : (isMusic
+                                                    ? [
+                                                        const Color(0xFFE91E63),
+                                                        const Color(0xFF9C27B0),
+                                                      ]
+                                                    : [
+                                                        AppColors.primary,
+                                                        AppColors.primary
+                                                            .withValues(
+                                                              alpha: 0.7,
+                                                            ),
+                                                      ])),
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
                                   borderRadius: BorderRadius.circular(18),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: (isSpotify
-                                              ? const Color(0xFF1DB954)
-                                              : (isGoodreads
-                                                  ? const Color(0xFF8D6E63)
-                                                  : (isMusic
-                                                  ? const Color(0xFFE91E63)
-                                                  : AppColors.primary)))
-                                          .withValues(
-                                        alpha: 0.3,
-                                      ),
+                                      color:
+                                          (isSpotify
+                                                  ? const Color(0xFF1DB954)
+                                                  : (isGoodreads
+                                                        ? const Color(
+                                                            0xFF8D6E63,
+                                                          )
+                                                        : (isMusic
+                                                              ? const Color(
+                                                                  0xFFE91E63,
+                                                                )
+                                                              : AppColors
+                                                                    .primary)))
+                                              .withValues(alpha: 0.3),
                                       blurRadius: 10,
                                       offset: const Offset(0, 4),
                                     ),
@@ -316,7 +486,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         size: 26,
                                       ),
                               ),
+
                               const SizedBox(width: 16),
+
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,6 +562,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                               ),
+
+                              if (hasAnalytics) ...[
+                                Tooltip(
+                                  message: 'Show Analytics',
+                                  child: IconButton(
+                                    onPressed: () {
+                                      _openAnalytics(timeline);
+                                    },
+                                    icon: const Icon(
+                                      Icons.analytics_outlined,
+                                      color: AppColors.primary,
+                                      size: 26,
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(width: 4),
+                              ],
+
                               PopupMenuButton<String>(
                                 icon: const Icon(
                                   Icons.more_vert_rounded,

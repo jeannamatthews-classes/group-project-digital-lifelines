@@ -3,14 +3,14 @@ class PhotoLocation {
   final double longitude;
   final String? city;
   final String? country;
-  final String? date;
+  final DateTime? dateTaken;
 
   const PhotoLocation({
     required this.latitude,
     required this.longitude,
     this.city,
     this.country,
-    this.date,
+    this.dateTaken,
   });
 
   String get displayName {
