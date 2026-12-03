@@ -2,33 +2,9 @@ part of 'about_actions_section.dart';
 // ignore_for_file: unused_element, invalid_use_of_protected_member
 
 extension _AboutActionsSectionShared on _AboutActionsSectionState {
-  // Example JSON users can paste to understand expected schema quickly.
-  String get _importExampleJson => const JsonEncoder.withIndent('  ').convert({
-    'schema_version': 1,
-    'app': 'Digital Lifelines',
-    'type': 'template',
-    'timelines': [
-      {
-        'name': 'Books',
-        'fields': [
-          {'name': 'title', 'type': 'text'},
-          {'name': 'author', 'type': 'text'},
-          {'name': 'rating', 'type': 'number'},
-        ],
-        'entries': [
-          {
-            'created_at': 1710000000000,
-            'is_favorite': true,
-            'values': {
-              'title': 'Atomic Habits',
-              'author': 'James Clear',
-              'rating': '5',
-            },
-          },
-        ],
-      },
-    ],
-  });
+  // Use the same empty templates that are created on first launch.
+  String get _importExampleJson =>
+      const JsonEncoder.withIndent('  ').convert(_dbHelper.buildTemplateJson());
 
   // Generic dialog helper used for template/export JSON previews.
   Future<void> _showJsonOutput({
@@ -72,51 +48,41 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
     await _showJsonOutput(title: 'Template JSON', jsonText: jsonText);
   }
 
-  // Saves export using platform channel on Android, with local-file fallback.
-  Future<String> _saveExportFile(String jsonText, int timestamp) async {
-    if (Platform.isAndroid) {
-      try {
-        final fileName = 'digital_lifelines_export_$timestamp.json';
-        final saved = await _AboutActionsSectionState._filesChannel
-            .invokeMethod<String>('saveJsonToDownloads', {
-              'fileName': fileName,
-              'content': jsonText,
-            });
-        if (saved != null && saved.isNotEmpty) {
-          return saved;
-        }
-      } catch (_) {
-        // Fallback below.
-      }
-    }
-
-    final basePath = await getDatabasesPath();
-    final fallbackDir = Directory(join(basePath, 'digitallifelines'));
-    if (!await fallbackDir.exists()) {
-      await fallbackDir.create(recursive: true);
-    }
-    final fallbackPath = join(
-      fallbackDir.path,
-      'digital_lifelines_export_$timestamp.json',
-    );
-    final fallbackFile = File(fallbackPath);
-    await fallbackFile.writeAsString(jsonText);
-    return fallbackFile.path;
-  }
-
-  // Full export flow: build payload, save file, and show user feedback actions.
-  Future<void> _exportJsonToPhone() async {
+  // Exports each timeline as an individual JSON file inside a ZIP archive.
+  Future<void> _exportZipToPhone() async {
     setState(() {
       _isBusy = true;
     });
 
     try {
       final export = await _dbHelper.exportToJson();
-      final jsonText = const JsonEncoder.withIndent('  ').convert(export);
+      final timelines = export['timelines'] as List<dynamic>;
+      if (timelines.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No timelines to export.')),
+          );
+        }
+        return;
+      }
+
+      final zipBytes = buildTimelineExportArchive(export);
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final savedLocation = await _saveExportFile(jsonText, timestamp);
+      final savedLocation = await FileSaver.instance.saveAs(
+        name: 'digital_lifelines_export_$timestamp',
+        bytes: zipBytes,
+        fileExtension: 'zip',
+        mimeType: MimeType.zip,
+      );
 
       if (!mounted) return;
+      if (savedLocation == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Export canceled.')));
+        return;
+      }
+
       setState(() {
         _lastExportPath = savedLocation;
       });
@@ -145,18 +111,6 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
                 },
                 child: const Text('Copy Path'),
               ),
-              ElevatedButton(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: jsonText));
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Export JSON copied to clipboard'),
-                    ),
-                  );
-                },
-                child: const Text('Copy JSON'),
-              ),
             ],
           );
         },
@@ -165,7 +119,7 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Failed to export JSON: $e')));
+      ).showSnackBar(SnackBar(content: Text('Failed to export ZIP: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -429,7 +383,7 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
     if (picked == null || picked.files.isEmpty) return;
 
     final selected = picked.files.first;
-    final jsonText = await _readPickedJsonText(selected);
+    final jsonText = await _readPickedText(selected);
 
     if (jsonText == null || jsonText.trim().isEmpty) {
       if (!mounted) return;
@@ -547,17 +501,18 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
   }
 
   // Reads bytes and decodes with robust encoding detection.
-  Future<String?> _readPickedJsonText(PlatformFile selected) async {
+  Future<String?> _readPickedText(PlatformFile selected) async {
+    final bytes = await _readPickedBytes(selected);
+    if (bytes == null) return null;
+    return _decodeTextWithFallback(bytes);
+  }
+
+  Future<List<int>?> _readPickedBytes(PlatformFile selected) async {
     if (selected.path != null && selected.path!.isNotEmpty) {
-      final bytes = await File(selected.path!).readAsBytes();
-      return _decodeTextWithFallback(bytes);
+      return File(selected.path!).readAsBytes();
     }
 
-    final bytes = selected.bytes;
-    if (bytes == null) {
-      return null;
-    }
-    return _decodeTextWithFallback(bytes);
+    return selected.bytes;
   }
 
   // Handles UTF-8/UTF-16/BOM/latin1 for external JSON files.

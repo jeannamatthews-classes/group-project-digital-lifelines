@@ -34,17 +34,27 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  sqflite: ^2.4.2
-  file_picker: ^11.0.2
+  sqflite: ^2.4.2 #local database
+  file_picker: ^11.0.2 #pick files
   path: ^1.9.1
   path_provider: ^2.1.5
   share_plus: ^12.0.2
+  flutter_svg: ^2.0.10
   open_filex: ^4.7.0
   file_saver: ^0.3.1
   google_fonts: ^8.0.2
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   sqflite_common_ffi: ^2.4.3
+  flutter_blue_plus: ^1.32.12
+  flutter_ble_peripheral: ^2.1.0
+  geolocator: ^13.0.1
+  flutter_reactive_ble: ^5.4.0
+  permission_handler: ^11.3.1
+
+  photo_manager: ^3.3.0    # read photos
+  geocoding: ^3.0.0        # lat/lng to city/country
+  archive: ^4.5.2
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +81,8 @@ flutter:
   assets:
     - assets/spotify.png
     - assets/goodreads.png
+    - assets/uber.svg
+    - assets/doordash.svg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
