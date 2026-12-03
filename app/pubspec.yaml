@@ -45,7 +45,7 @@ dependencies:
   google_fonts: ^8.0.2
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
-  sqflite_common_ffi: ^2.4.3
+  sqflite_common_ffi: '>=2.4.0+3 <2.4.1' # Dart 3.11 compatibility
   flutter_blue_plus: ^1.32.12
   flutter_ble_peripheral: ^2.1.0
   geolocator: ^13.0.1
