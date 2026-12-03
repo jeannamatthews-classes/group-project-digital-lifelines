@@ -36,7 +36,7 @@ class _AboutScreenState extends State<AboutScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          const _HeroHeader(),
+          const _HeroHeader(),22
           const SizedBox(height: 14),
           const _InfoCard(),
           const SizedBox(height: 14),
@@ -117,26 +117,20 @@ class _InfoCard extends StatelessWidget {
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Frequently Asked Questions',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          SizedBox(height: 4),
           _FaqItem(
             question: 'What is Digital Lifelines?',
             answer:
                 'Digital Lifelines is a flexible journaling app where each '
-                'lifeline can have custom fields. Save entries quickly, mark '
-                'favorites, and keep your records offline.',
+                'lifeline can have custom fields. Keep your records offline and share them to who you want. ',
           ),
-          Divider(height: 1),
           _FaqItem(
-            question: 'How does it work?',
+            question: 'How it works',
             answer:
-                '1) Create lifelines and define fields\n'
+                '1) Create lifelines and define fields or import them using'
+                ' the options on this page\n'
                 '2) Record life points and mark favorites\n'
-                '3) Export each lifeline as JSON in a ZIP, or import JSON '
-                'for backup and migration',
+                '3) Share your data using timeline based questions'
+                ' and discover insights about your life',
           ),
         ],
       ),
