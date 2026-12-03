@@ -7,6 +7,8 @@ import '../models/entry.dart';
 import '../models/field.dart';
 import '../models/timeline.dart';
 import '../models/value.dart';
+import '../models/photo_location.dart';
+import '../models/spotify_listening_data.dart';
 
 class DBHelper {
   DBHelper._internal();
@@ -166,6 +168,174 @@ class DBHelper {
       [entryId],
     );
     return maps.map(EntryValue.fromMap).toList();
+  }
+
+  Future<List<PhotoLocation>> getPhotoLocations() async {
+    final timelines = await getTimelines();
+
+    Timeline? placesTimeline;
+
+    for (final timeline in timelines) {
+      if (timeline.name.trim().toLowerCase() == 'my places') {
+        placesTimeline = timeline;
+        break;
+      }
+    }
+
+    if (placesTimeline == null || placesTimeline.id == null) {
+      return [];
+    }
+
+    final timelineId = placesTimeline.id!;
+    final fields = await getFields(timelineId);
+    final entries = await getEntries(timelineId);
+    final fieldNamesById = <int, String>{};
+
+    for (final field in fields) {
+      if (field.id != null) {
+        fieldNamesById[field.id!] = field.name.trim().toLowerCase();
+      }
+    }
+
+    final locations = <PhotoLocation>[];
+
+    for (final entry in entries) {
+      if (entry.id == null) continue;
+
+      final values = await getValues(entry.id!);
+      final valuesByName = <String, String>{};
+
+      for (final value in values) {
+        final fieldName = fieldNamesById[value.fieldId];
+
+        if (fieldName != null) {
+          valuesByName[fieldName] = value.value;
+        }
+      }
+
+      final latitude = double.tryParse(valuesByName['latitude'] ?? '');
+
+      final longitude = double.tryParse(valuesByName['longitude'] ?? '');
+
+      if (latitude == null || longitude == null) {
+        continue;
+      }
+
+      locations.add(
+        PhotoLocation(
+          latitude: latitude,
+          longitude: longitude,
+          city: valuesByName['city'],
+          country: valuesByName['country'],
+          dateTaken: valuesByName['date'] != null
+              ? DateTime.tryParse(valuesByName['date']!)
+              : null,
+        ),
+      );
+    }
+
+    return locations;
+  }
+
+  Future<List<SpotifyListeningData>> getSpotifyListeningRecords() async {
+    final timelines = await getTimelines();
+
+    Timeline? spotifyTimeline;
+
+    for (final timeline in timelines) {
+      if (timeline.name.trim().toLowerCase() == 'spotify streaming history') {
+        spotifyTimeline = timeline;
+        break;
+      }
+    }
+
+    if (spotifyTimeline == null || spotifyTimeline.id == null) {
+      return [];
+    }
+
+    final timelineId = spotifyTimeline.id!;
+    final fields = await getFields(timelineId);
+    final entries = await getEntries(timelineId);
+
+    final fieldNamesById = <int, String>{};
+
+    for (final field in fields) {
+      if (field.id != null) {
+        fieldNamesById[field.id!] = field.name.trim().toLowerCase();
+      }
+    }
+
+    final records = <SpotifyListeningData>[];
+
+    for (final entry in entries) {
+      if (entry.id == null) {
+        continue;
+      }
+
+      final values = await getValues(entry.id!);
+      final valuesByName = <String, String>{};
+
+      for (final value in values) {
+        final fieldName = fieldNamesById[value.fieldId];
+
+        if (fieldName != null) {
+          valuesByName[fieldName] = value.value;
+        }
+      }
+
+      final track = valuesByName['track'] ?? '';
+      final artist = valuesByName['artist'] ?? '';
+      final endTime = valuesByName['end_time'] ?? '';
+
+      final msPlayed = int.tryParse(valuesByName['ms_played'] ?? '') ?? 0;
+
+      if (track.trim().isEmpty && artist.trim().isEmpty) {
+        continue;
+      }
+
+      DateTime? playedAt;
+
+      if (endTime.trim().isNotEmpty) {
+        final normalizedEndTime = endTime.contains('T')
+            ? endTime
+            : endTime.replaceFirst(' ', 'T');
+
+        playedAt = DateTime.tryParse(normalizedEndTime);
+      }
+
+      playedAt ??= DateTime.fromMillisecondsSinceEpoch(entry.createdAt);
+
+      records.add(
+        SpotifyListeningData(
+          track: track,
+          artist: artist,
+          endTime: endTime,
+          msPlayed: msPlayed,
+          playedAt: playedAt,
+        ),
+      );
+    }
+
+    records.sort((a, b) {
+      final dateA = a.playedAt;
+      final dateB = b.playedAt;
+
+      if (dateA == null && dateB == null) {
+        return 0;
+      }
+
+      if (dateA == null) {
+        return 1;
+      }
+
+      if (dateB == null) {
+        return -1;
+      }
+
+      return dateA.compareTo(dateB);
+    });
+
+    return records;
   }
 
   Future<Map<int, String>> getValueMap(int entryId) async {

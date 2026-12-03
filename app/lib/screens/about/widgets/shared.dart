@@ -78,10 +78,10 @@ extension _AboutActionsSectionShared on _AboutActionsSectionState {
       try {
         final fileName = 'digital_lifelines_export_$timestamp.json';
         final saved = await _AboutActionsSectionState._filesChannel
-            .invokeMethod<String>(
-          'saveJsonToDownloads',
-          {'fileName': fileName, 'content': jsonText},
-        );
+            .invokeMethod<String>('saveJsonToDownloads', {
+              'fileName': fileName,
+              'content': jsonText,
+            });
         if (saved != null && saved.isNotEmpty) {
           return saved;
         }
