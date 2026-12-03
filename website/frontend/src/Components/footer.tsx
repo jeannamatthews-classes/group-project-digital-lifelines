@@ -1,5 +1,5 @@
 import { Activity } from "lucide-react"
-import { Link } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 
 const FOOTER_LINKS = [
   {
@@ -9,6 +9,7 @@ const FOOTER_LINKS = [
       { label: "Featured", href: "/explore" },
       { label: "Categories", href: "/explore" },
       { label: "Most downloaded", href: "/explore" },
+      { label: "Learn more", href: "/docs" },
     ],
   },
   {
@@ -30,12 +31,24 @@ const FOOTER_LINKS = [
 ]
 
 export function Footer() {
+  const { pathname } = useLocation()
+
+  function scrollToTopIfCurrentPage(href: string) {
+    if (pathname === href) {
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+  }
+
   return (
     <footer className="border-t border-border bg-card">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
-            <Link to="/" className="flex items-center gap-2.5">
+            <Link
+              to="/"
+              onClick={() => scrollToTopIfCurrentPage("/")}
+              className="flex items-center gap-2.5"
+            >
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary">
                 <Activity className="h-5 w-5 text-primary-foreground" />
               </div>
@@ -62,6 +75,7 @@ export function Footer() {
                     ) : (
                       <Link
                         to={link.href}
+                        onClick={() => scrollToTopIfCurrentPage(link.href)}
                         className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {link.label}

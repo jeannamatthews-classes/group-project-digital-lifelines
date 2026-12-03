@@ -145,10 +145,7 @@ class _FooterNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Center(
-      child: Text(
-        'Digital Lifelines Project',
-        style: TextStyle(color: AppColors.mutedText, fontSize: 12),
-      ),
+      child: Text('Digital Lifelines Project', style: TextStyle(color: AppColors.mutedText, fontSize: 12)),
     );
   }
 }

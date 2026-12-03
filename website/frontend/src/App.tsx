@@ -1,4 +1,5 @@
 // import { useState } from 'react'
+import { useEffect } from "react"
 import { Routes, Route, Navigate } from "react-router-dom"
 import { useLocation } from "react-router-dom"
 import { Analytics } from '@vercel/analytics/react'
@@ -16,11 +17,16 @@ import EditTemplate from "./pages/editTemplate"
 import EditDashboard from "./pages/editDashboard"
 import Onboarding from "./pages/onboarding"
 import Contact from "./pages/contact"
+import Docs from "./pages/docs"
 import './global.css'
 
 
 function App() {
   const location = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
 
   const hideNavbar = [
     "/auth",
@@ -43,6 +49,7 @@ function App() {
           <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/dashboard/edit" element={<EditDashboard />} />
           <Route path="/contact" element={<Contact />} />
+          <Route path="/docs" element={<Docs />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

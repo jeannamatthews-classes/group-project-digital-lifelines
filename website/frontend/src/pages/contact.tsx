@@ -35,10 +35,10 @@ const TEAM = [
     accent: "bg-chart-1-subtle text-chart-1",
   },
   {
-    id: "",
-    name: "Bhawana",
+    id: "99999999-9999-9999-9999-999999999999",
+    name: "Jackson",
     role: "Team member",
-    email: "khatrib@clarkson.edu",
+    email: "ixsenje@clarkson.edu",
     accent: "bg-chart-1-subtle text-chart-1",
   },
 ]

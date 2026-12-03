@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { Button } from "./buttons"
-import { Search, Upload, ChevronLeft, ChevronRight } from "lucide-react"
+import { Search, Upload, ChevronLeft, ChevronRight, ArrowUpRight } from "lucide-react"
 import { TEMPLATES, CATEGORIES } from "../../lib/templates"
 
 interface CarouselSlide {
@@ -94,8 +94,24 @@ export default function Carousel() {
                       Digital Lifelines  
                     </h1>
                     <h2 className="mt-6 font-serif text-xl font-semibold leading-[1.05] tracking-tight sm:text-xl lg:text-3xl">
-                      A party game with a point to make about data privacy
+                      A party game with a point to make about
                     </h2>
+                    {/* <div className="inline-flex items-center gap-3">
+                      <LockKeyhole 
+                        className="h-8 w-8 text-cyan-600 "
+                        strokeWidth={2.5}
+                      /> */}
+                      <h1 className="mt-4 font-serif text-xl font-semibold leading-[1.05] tracking-tight sm:text-xl lg:text-3xl">
+                        Data Privacy
+                      </h1>
+                    {/* </div> */}
+                    <a 
+                      href="/docs" 
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      Want to learn more?
+                      <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
 
                     <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground">
                       Discover and share custom timeline templates for Digital Lifelines. Download a ready-made

@@ -74,7 +74,7 @@ export function PopUp() {
           aria-modal="true"
           aria-labelledby="download-options-title"
         >
-          <div className="relative w-full max-w-2xl rounded-xl border border-border bg-background p-6 shadow-2xl sm:p-8">
+          <div className="relative max-h-[calc(100dvh-2rem)] w-full max-w-4xl overflow-y-auto rounded-xl border border-border bg-background p-6 shadow-2xl sm:p-8">
             <button
               onClick={() => setShowPlatformChooser(false)}
               className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground cursor-pointer transition-colors hover:bg-muted hover:text-foreground"
@@ -91,7 +91,7 @@ export function PopUp() {
               </p>
             </div>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg border border-border p-5">
                 <div className="flex items-center gap-3">
                   <Smartphone className="h-5 w-5" aria-hidden="true" />
@@ -140,6 +140,32 @@ export function PopUp() {
                   Note: requires iOS 16 or later
                 </p>
               </div>
+
+              {/* <div className="rounded-lg border border-chart-4/30 bg-chart-4-subtle/30 p-5 sm:col-span-2 sm:mx-auto sm:w-3/5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center lg:flex-col lg:items-stretch">
+                  <div className="flex flex-1 items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-chart-4-subtle text-chart-4">
+                      <Monitor className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold">Windows</h3>
+                      </div>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Download and install the Windows app directly.
+                      </p>
+                    </div>
+                  </div>
+                  <Button disabled className="w-full sm:w-auto lg:mt-1 lg:w-full">
+                    <a
+                    href="https://sacbloctwbvcnkadihty.supabase.co/storage/v1/object/public/Downloadables/DigitalLifelinesWeb.apk"
+                    download
+                  ></a>
+                    <Download className="h-4 w-4" />
+                    Download for Windows
+                  </Button>
+                </div>
+              </div> */}
             </div>
           </div>
         </div>
