@@ -4,6 +4,9 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   file_saver
+  flutter_ble_peripheral
+  geolocator_windows
+  permission_handler_windows
   share_plus
   url_launcher_windows
 )

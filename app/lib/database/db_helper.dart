@@ -7,11 +7,68 @@ import '../models/entry.dart';
 import '../models/field.dart';
 import '../models/timeline.dart';
 import '../models/value.dart';
+import '../models/photo_location.dart';
+import '../models/spotify_listening_data.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:geocoding/geocoding.dart';
+
+import '../data/export_value.dart';
+import '../data/timeline_name.dart';
 
 class DBHelper {
   DBHelper._internal();
 
   static final DBHelper instance = DBHelper._internal();
+
+  static const defaultTimelineTemplates = <Map<String, dynamic>>[
+    {
+      'name': 'Favorite Restaurants',
+      'fields': [
+        {'name': 'Name', 'type': 'text'},
+        {'name': 'Address', 'type': 'text'},
+        {'name': 'Rating', 'type': 'number'},
+        {'name': 'Best Meal', 'type': 'text'},
+      ],
+      'entries': <Map<String, dynamic>>[],
+    },
+    {
+      'name': 'Books',
+      'fields': [
+        {'name': 'Book', 'type': 'text'},
+        {'name': 'Rating', 'type': 'text'},
+        {'name': 'Read_Status', 'type': 'text'},
+        {'name': 'Review', 'type': 'text'},
+        {'name': 'Includes_Spoilers', 'type': 'text'},
+        {'name': 'Notes', 'type': 'text'},
+        {'name': 'Updated_At', 'type': 'text'},
+      ],
+      'entries': <Map<String, dynamic>>[],
+    },
+    {
+      'name': 'Songs',
+      'fields': [
+        {'name': 'Track', 'type': 'text'},
+        {'name': 'Artist', 'type': 'text'},
+        {'name': 'End_Time', 'type': 'text'},
+        {'name': 'Ms_Played', 'type': 'number'},
+      ],
+      'entries': <Map<String, dynamic>>[],
+    },
+    {
+      'name': 'Places',
+      'fields': [
+        {'name': 'Date', 'type': 'text'},
+        {'name': 'Country', 'type': 'text'},
+        {'name': 'State', 'type': 'text'},
+        {'name': 'City', 'type': 'text'},
+        {'name': 'Latitude', 'type': 'text'},
+        {'name': 'Longitude', 'type': 'text'},
+        {'name': 'Destination', 'type': 'text'},
+      ],
+      'entries': <Map<String, dynamic>>[],
+    },
+  ];
+
   Database? _database;
 
   Future<Database> get database async {
@@ -24,9 +81,12 @@ class DBHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'digital_lifelines.db');
 
+    // Delete old database to force fresh start!
+    //await deleteDatabase(path);
+
     return openDatabase(
       path,
-      version: 2,
+      version: 9,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE timelines (
@@ -61,6 +121,8 @@ class DBHelper {
             value TEXT
           )
         ''');
+
+        await _seedDefaultTimelines(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -68,13 +130,144 @@ class DBHelper {
             'ALTER TABLE entries ADD COLUMN is_favorite INTEGER DEFAULT 0',
           );
         }
+        if (oldVersion < 9) {
+          await _migrateLegacyTimelineNames(db);
+          await _seedDefaultTimelines(db);
+        }
       },
     );
   }
 
+  Future<void> _seedDefaultTimelines(DatabaseExecutor db) async {
+    final existingTimelines = await db.query('timelines', columns: ['name']);
+    final existingNames = existingTimelines
+        .map((row) => _normalizeKey((row['name'] ?? '').toString()))
+        .toSet();
+
+    for (final template in defaultTimelineTemplates.reversed) {
+      final name = template['name'] as String;
+      final isNewTimeline = existingNames.add(_normalizeKey(name));
+      final timelineId = isNewTimeline
+          ? await db.insert('timelines', {'name': name})
+          : (await db.query(
+                  'timelines',
+                  columns: ['id'],
+                  where: 'LOWER(TRIM(name)) = ?',
+                  whereArgs: [_normalizeKey(name)],
+                  limit: 1,
+                )).first['id']
+                as int;
+      final existingFields = await db.query(
+        'fields',
+        columns: ['name'],
+        where: 'timeline_id = ?',
+        whereArgs: [timelineId],
+      );
+      final fieldNames = existingFields
+          .map((field) => _normalizeKey((field['name'] ?? '').toString()))
+          .toSet();
+      for (final field in template['fields'] as List<Map<String, dynamic>>) {
+        if (!fieldNames.add(_normalizeKey(field['name'] as String))) continue;
+        await db.insert('fields', {
+          'timeline_id': timelineId,
+          'name': field['name'],
+          'type': field['type'],
+        });
+      }
+    }
+  }
+
+  Future<void> _migrateLegacyTimelineNames(DatabaseExecutor db) async {
+    const legacyNames = {
+      'spotify streaming history': 'Songs',
+      'goodreads reviews': 'Books',
+      'my places': 'Places',
+    };
+
+    for (final entry in legacyNames.entries) {
+      final timelines = await db.query('timelines');
+      final matching = timelines.where((timeline) {
+        return _normalizeKey((timeline['name'] ?? '').toString()) == entry.key;
+      }).toList();
+      if (matching.isEmpty) continue;
+
+      final canonicalName = entry.value;
+      Map<String, Object?>? canonical;
+      for (final timeline in timelines) {
+        if (_normalizeKey((timeline['name'] ?? '').toString()) ==
+            _normalizeKey(canonicalName)) {
+          canonical = timeline;
+          break;
+        }
+      }
+
+      int canonicalId;
+      if (canonical == null) {
+        canonicalId = matching.removeAt(0)['id'] as int;
+        await db.update(
+          'timelines',
+          {'name': canonicalName},
+          where: 'id = ?',
+          whereArgs: [canonicalId],
+        );
+      } else {
+        canonicalId = canonical['id'] as int;
+      }
+
+      for (final legacyTimeline in matching) {
+        final legacyId = legacyTimeline['id'] as int;
+        final canonicalFields = await db.query(
+          'fields',
+          where: 'timeline_id = ?',
+          whereArgs: [canonicalId],
+        );
+        final fieldIdsByName = <String, int>{
+          for (final field in canonicalFields)
+            _normalizeKey((field['name'] ?? '').toString()): field['id'] as int,
+        };
+        final legacyFields = await db.query(
+          'fields',
+          where: 'timeline_id = ?',
+          whereArgs: [legacyId],
+        );
+
+        for (final field in legacyFields) {
+          final oldFieldId = field['id'] as int;
+          final fieldName = (field['name'] ?? '').toString();
+          final fieldKey = _normalizeKey(fieldName);
+          final newFieldId =
+              fieldIdsByName[fieldKey] ??
+              await db.insert('fields', {
+                'timeline_id': canonicalId,
+                'name': fieldName,
+                'type': field['type'],
+              });
+          fieldIdsByName[fieldKey] = newFieldId;
+          await db.rawUpdate(
+            'UPDATE "values" SET field_id = ? WHERE field_id = ?',
+            [newFieldId, oldFieldId],
+          );
+        }
+
+        await db.update(
+          'entries',
+          {'timeline_id': canonicalId},
+          where: 'timeline_id = ?',
+          whereArgs: [legacyId],
+        );
+        await db.delete(
+          'fields',
+          where: 'timeline_id = ?',
+          whereArgs: [legacyId],
+        );
+        await db.delete('timelines', where: 'id = ?', whereArgs: [legacyId]);
+      }
+    }
+  }
+
   Future<int> insertTimeline(Timeline timeline) async {
     final db = await database;
-    return db.insert('timelines', timeline.toMap());
+    return await db.insert('timelines', timeline.toMap());
   }
 
   Future<int> updateTimelineName({
@@ -92,7 +285,7 @@ class DBHelper {
 
   Future<int> insertField(TimelineField field) async {
     final db = await database;
-    return db.insert('fields', field.toMap());
+    return await db.insert('fields', field.toMap());
   }
 
   Future<List<Timeline>> getTimelines() async {
@@ -114,12 +307,12 @@ class DBHelper {
 
   Future<int> insertEntry(Entry entry) async {
     final db = await database;
-    return db.insert('entries', entry.toMap());
+    return await db.insert('entries', entry.toMap());
   }
 
   Future<int> insertValue(EntryValue value) async {
     final db = await database;
-    return db.rawInsert(
+    return await db.rawInsert(
       'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
       [value.entryId, value.fieldId, value.value],
     );
@@ -168,6 +361,174 @@ class DBHelper {
     return maps.map(EntryValue.fromMap).toList();
   }
 
+  Future<List<PhotoLocation>> getPhotoLocations() async {
+    final timelines = await getTimelines();
+
+    Timeline? placesTimeline;
+
+    for (final timeline in timelines) {
+      if (canonicalTimelineName(timeline.name).toLowerCase() == 'places') {
+        placesTimeline = timeline;
+        break;
+      }
+    }
+
+    if (placesTimeline == null || placesTimeline.id == null) {
+      return [];
+    }
+
+    final timelineId = placesTimeline.id!;
+    final fields = await getFields(timelineId);
+    final entries = await getEntries(timelineId);
+    final fieldNamesById = <int, String>{};
+
+    for (final field in fields) {
+      if (field.id != null) {
+        fieldNamesById[field.id!] = field.name.trim().toLowerCase();
+      }
+    }
+
+    final locations = <PhotoLocation>[];
+
+    for (final entry in entries) {
+      if (entry.id == null) continue;
+
+      final values = await getValues(entry.id!);
+      final valuesByName = <String, String>{};
+
+      for (final value in values) {
+        final fieldName = fieldNamesById[value.fieldId];
+
+        if (fieldName != null) {
+          valuesByName[fieldName] = value.value;
+        }
+      }
+
+      final latitude = double.tryParse(valuesByName['latitude'] ?? '');
+
+      final longitude = double.tryParse(valuesByName['longitude'] ?? '');
+
+      if (latitude == null || longitude == null) {
+        continue;
+      }
+
+      locations.add(
+        PhotoLocation(
+          latitude: latitude,
+          longitude: longitude,
+          city: valuesByName['city'],
+          country: valuesByName['country'],
+          dateTaken: valuesByName['date'] != null
+              ? DateTime.tryParse(valuesByName['date']!)
+              : null,
+        ),
+      );
+    }
+
+    return locations;
+  }
+
+  Future<List<SpotifyListeningData>> getSpotifyListeningRecords() async {
+    final timelines = await getTimelines();
+
+    Timeline? spotifyTimeline;
+
+    for (final timeline in timelines) {
+      if (canonicalTimelineName(timeline.name).toLowerCase() == 'songs') {
+        spotifyTimeline = timeline;
+        break;
+      }
+    }
+
+    if (spotifyTimeline == null || spotifyTimeline.id == null) {
+      return [];
+    }
+
+    final timelineId = spotifyTimeline.id!;
+    final fields = await getFields(timelineId);
+    final entries = await getEntries(timelineId);
+
+    final fieldNamesById = <int, String>{};
+
+    for (final field in fields) {
+      if (field.id != null) {
+        fieldNamesById[field.id!] = field.name.trim().toLowerCase();
+      }
+    }
+
+    final records = <SpotifyListeningData>[];
+
+    for (final entry in entries) {
+      if (entry.id == null) {
+        continue;
+      }
+
+      final values = await getValues(entry.id!);
+      final valuesByName = <String, String>{};
+
+      for (final value in values) {
+        final fieldName = fieldNamesById[value.fieldId];
+
+        if (fieldName != null) {
+          valuesByName[fieldName] = value.value;
+        }
+      }
+
+      final track = valuesByName['track'] ?? '';
+      final artist = valuesByName['artist'] ?? '';
+      final endTime = valuesByName['end_time'] ?? '';
+
+      final msPlayed = int.tryParse(valuesByName['ms_played'] ?? '') ?? 0;
+
+      if (track.trim().isEmpty && artist.trim().isEmpty) {
+        continue;
+      }
+
+      DateTime? playedAt;
+
+      if (endTime.trim().isNotEmpty) {
+        final normalizedEndTime = endTime.contains('T')
+            ? endTime
+            : endTime.replaceFirst(' ', 'T');
+
+        playedAt = DateTime.tryParse(normalizedEndTime);
+      }
+
+      playedAt ??= DateTime.fromMillisecondsSinceEpoch(entry.createdAt);
+
+      records.add(
+        SpotifyListeningData(
+          track: track,
+          artist: artist,
+          endTime: endTime,
+          msPlayed: msPlayed,
+          playedAt: playedAt,
+        ),
+      );
+    }
+
+    records.sort((a, b) {
+      final dateA = a.playedAt;
+      final dateB = b.playedAt;
+
+      if (dateA == null && dateB == null) {
+        return 0;
+      }
+
+      if (dateA == null) {
+        return 1;
+      }
+
+      if (dateB == null) {
+        return -1;
+      }
+
+      return dateA.compareTo(dateB);
+    });
+
+    return records;
+  }
+
   Future<Map<int, String>> getValueMap(int entryId) async {
     final values = await getValues(entryId);
     return {for (final value in values) value.fieldId: value.value};
@@ -203,6 +564,16 @@ class DBHelper {
     final db = await database;
     await db.rawDelete('DELETE FROM "values" WHERE entry_id = ?', [entryId]);
     await db.delete('entries', where: 'id = ?', whereArgs: [entryId]);
+  }
+
+  // Clear all local data on logout
+  Future<void> clearAllData() async {
+    final db = await database;
+    await db.rawDelete('DELETE FROM "values"');
+    await db.rawDelete('DELETE FROM entries');
+    await db.rawDelete('DELETE FROM fields');
+    await db.rawDelete('DELETE FROM timelines');
+    print('Local data cleared!');
   }
 
   Future<void> deleteTimeline(int timelineId) async {
@@ -254,33 +625,13 @@ class DBHelper {
     return {'total': total, 'favorites': favorites};
   }
 
-  // Small example payload shown in the UI for users who want a starter template.
+  // Empty importable templates also serve as the first-run lifeline defaults.
   Map<String, dynamic> buildTemplateJson() {
     return {
       'schema_version': 1,
       'app': 'Digital Lifelines',
       'type': 'template',
-      'timelines': [
-        {
-          'name': 'Books',
-          'fields': [
-            {'name': 'title', 'type': 'text'},
-            {'name': 'author', 'type': 'text'},
-            {'name': 'rating', 'type': 'number'},
-          ],
-          'entries': [
-            {
-              'created_at': 0,
-              'is_favorite': true,
-              'values': {
-                'title': 'Example Book',
-                'author': 'Author Name',
-                'rating': '5',
-              },
-            },
-          ],
-        },
-      ],
+      'timelines': defaultTimelineTemplates,
     };
   }
 
@@ -311,12 +662,15 @@ class DBHelper {
         if (entryId == null) continue;
 
         final values = await getValues(entryId);
-        final valuesByFieldName = <String, String>{};
+        final valuesByFieldName = <String, dynamic>{};
 
         for (final value in values) {
           final fieldName = fieldNamesById[value.fieldId];
           if (fieldName == null) continue;
-          valuesByFieldName[fieldName] = value.value;
+          valuesByFieldName[fieldName] = exportValueForField(
+            fieldName,
+            value.value,
+          );
         }
 
         entryJson.add({
@@ -393,19 +747,23 @@ class DBHelper {
           final normalized = _normalizeKey(name);
           if (normalized.isEmpty) continue;
           timelineIdsByName[normalized] = id;
+          timelineIdsByName[_normalizeKey(canonicalTimelineName(name))] ??= id;
         }
       }
 
       for (final timelineRaw in timelinesRaw) {
         if (timelineRaw is! Map) continue;
 
-        final timelineName = (timelineRaw['name'] ?? '').toString().trim();
-        if (timelineName.isEmpty) continue;
+        final sourceTimelineName = (timelineRaw['name'] ?? '')
+            .toString()
+            .trim();
+        if (sourceTimelineName.isEmpty) continue;
+        final timelineName = canonicalTimelineName(sourceTimelineName);
 
         final timelineNameKey = _normalizeKey(timelineName);
         int timelineId;
         final matchedTimelineId = timelineIdsByName[timelineNameKey];
-        if (mode != ImportMode.replaceAll && matchedTimelineId != null) {
+        if (matchedTimelineId != null) {
           timelineId = matchedTimelineId;
         } else {
           timelineId = await txn.insert('timelines', {'name': timelineName});
@@ -597,6 +955,13 @@ class DBHelper {
 
   // Uses title/name as a primary duplicate key when available.
   String? _extractEntryNameKey(Map<String, String> valuesByFieldName) {
+    final importId = valuesByFieldName['import_id']?.trim();
+    final legacyUberId = valuesByFieldName['uber_id']?.trim();
+    final externalId = importId?.isNotEmpty == true ? importId : legacyUberId;
+    if (externalId != null && externalId.isNotEmpty) {
+      return 'import_id:${_normalizeKey(externalId)}';
+    }
+
     final title = valuesByFieldName['title'];
     final name = valuesByFieldName['name'];
 
@@ -672,6 +1037,364 @@ class DBHelper {
       entryIdBySignature: bySignature,
     );
   }
+
+  /// Photo library permission options shared by the photo import and backfill.
+  /// `mediaLocation` lets Android read the GPS data stored in each photo.
+  static const PermissionRequestOption photoPermissionOption =
+      PermissionRequestOption(
+        androidPermission: AndroidPermission(
+          type: RequestType.image,
+          mediaLocation: true,
+        ),
+      );
+
+  /// Scans the photos the app can see and adds their locations to the
+  /// "Places" timeline. Only the GPS coordinates and the date of each photo
+  /// are read; the photos themselves are never copied or stored.
+  ///
+  /// Safe to run again: photos that were already imported are skipped, so new
+  /// photos (or newly shared ones under limited access) get added.
+  ///
+  /// Location services are NOT needed here. The coordinates come from the
+  /// photo's own metadata, and turning coordinates into a city name uses the
+  /// system geocoder, which works without location permission.
+  Future<PhotoImportResult> importFromPhotos() async {
+    final permission = await PhotoManager.requestPermissionExtend(
+      requestOption: photoPermissionOption,
+    );
+    if (!permission.hasAccess) {
+      print('Photo permission denied!');
+      return const PhotoImportResult(permissionGranted: false);
+    }
+
+    // The "all photos" album holds every photo the app can see (only the
+    // selected ones under limited access), so no need to walk every album.
+    final albums = await PhotoManager.getAssetPathList(
+      type: RequestType.image,
+      onlyAll: true,
+    );
+    final List<AssetEntity> photos = [];
+    if (albums.isNotEmpty) {
+      final album = albums.first;
+      final total = await album.assetCountAsync;
+      const pageSize = 500;
+      for (var start = 0; start < total; start += pageSize) {
+        photos.addAll(
+          await album.getAssetListRange(start: start, end: start + pageSize),
+        );
+      }
+    }
+    print('Photos found: ${photos.length}');
+
+    final db = await database;
+
+    // Reuse "Places" (or the legacy name) and remember which photos are already in
+    // it (matched by the photo's exact creation time).
+    int? timelineId;
+    final Map<String, int> fieldIds = {};
+    final Set<int> importedTimestamps = {};
+    var existing = await db.query(
+      'timelines',
+      where: 'LOWER(TRIM(name)) = ?',
+      whereArgs: ['places'],
+      limit: 1,
+    );
+    if (existing.isEmpty) {
+      existing = await db.query(
+        'timelines',
+        where: 'LOWER(TRIM(name)) = ?',
+        whereArgs: ['my places'],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        await db.update(
+          'timelines',
+          {'name': 'Places'},
+          where: 'id = ?',
+          whereArgs: [existing.first['id']],
+        );
+      }
+    }
+    if (existing.isNotEmpty) {
+      timelineId = existing.first['id'] as int;
+      final fields = await db.query(
+        'fields',
+        where: 'timeline_id = ?',
+        whereArgs: [timelineId],
+      );
+      for (final f in fields) {
+        fieldIds[_normalizeKey(f['name'] as String)] = f['id'] as int;
+      }
+      final entries = await db.query(
+        'entries',
+        columns: ['created_at'],
+        where: 'timeline_id = ?',
+        whereArgs: [timelineId],
+      );
+      for (final e in entries) {
+        final createdAt = e['created_at'];
+        if (createdAt is int) importedTimestamps.add(createdAt);
+      }
+    }
+
+    // Creates the timeline and any missing fields the first time a new place
+    // is found, so an import with no results doesn't leave an empty timeline.
+    Future<int> ensureTimeline() async {
+      timelineId ??= await db.insert('timelines', {'name': 'Places'});
+      const fields = {
+        'date': 'Date',
+        'country': 'Country',
+        'state': 'State',
+        'city': 'City',
+        'latitude': 'Latitude',
+        'longitude': 'Longitude',
+      };
+      for (final field in fields.entries) {
+        fieldIds[field.key] ??= await db.insert('fields', {
+          'timeline_id': timelineId,
+          'name': field.value,
+          'type': 'text',
+        });
+      }
+      return timelineId!;
+    }
+
+    final Map<String, Map<String, String>> geocodeCache = {};
+    int withLocation = 0;
+    int added = 0;
+    int alreadyImported = 0;
+    // Photos taken in the same second as another photo in this scan (usually a
+    // burst). Creation times only have one-second precision, so these would be
+    // identical entries; only the first one is kept.
+    int sameMoment = 0;
+    final Set<int> timestampsThisScan = {};
+
+    for (final photo in photos) {
+      try {
+        final latLng = await photo.latlngAsync();
+        // Some Android versions report 0,0 instead of "no location".
+        if (latLng == null || (latLng.latitude == 0 && latLng.longitude == 0)) {
+          continue;
+        }
+        withLocation++;
+
+        final createdAt = photo.createDateTime.millisecondsSinceEpoch;
+        if (timestampsThisScan.contains(createdAt)) {
+          sameMoment++;
+          continue;
+        }
+        if (importedTimestamps.contains(createdAt)) {
+          timestampsThisScan.add(createdAt);
+          alreadyImported++;
+          continue;
+        }
+
+        final lat = latLng.latitude;
+        final lng = latLng.longitude;
+
+        String country = 'Unknown';
+        String state = 'Unknown';
+        String city = 'Unknown';
+        // Round coordinates to ~1km precision to group nearby photos together
+        final cacheKey = '${lat.toStringAsFixed(2)},${lng.toStringAsFixed(2)}';
+
+        if (geocodeCache.containsKey(cacheKey)) {
+          country = geocodeCache[cacheKey]!['country']!;
+          state = geocodeCache[cacheKey]!['state']!;
+          city = geocodeCache[cacheKey]!['city']!;
+        } else {
+          try {
+            final placemarks = await placemarkFromCoordinates(lat, lng);
+            if (placemarks.isNotEmpty) {
+              final place = placemarks.first;
+              country = place.country ?? 'Unknown';
+              state = place.administrativeArea ?? 'Unknown';
+              city = place.locality ?? place.administrativeArea ?? 'Unknown';
+            }
+            geocodeCache[cacheKey] = {
+              'country': country,
+              'state': state,
+              'city': city,
+            };
+            // Small delay only for actual network calls
+            await Future.delayed(const Duration(milliseconds: 500));
+          } catch (e) {
+            print('Geocoding failed for $lat, $lng: $e');
+            geocodeCache[cacheKey] = {
+              'country': country,
+              'state': state,
+              'city': city,
+            };
+          }
+        }
+        final date = photo.createDateTime.toIso8601String().split('T').first;
+
+        final tId = await ensureTimeline();
+        final entryId = await db.insert('entries', {
+          'timeline_id': tId,
+          'created_at': createdAt,
+          'is_favorite': 0,
+        });
+
+        final values = {
+          'date': date,
+          'country': country,
+          'state': state,
+          'city': city,
+          'latitude': lat.toString(),
+          'longitude': lng.toString(),
+        };
+        for (final v in values.entries) {
+          await db.rawInsert(
+            'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
+            [entryId, fieldIds[v.key], v.value],
+          );
+        }
+        importedTimestamps.add(createdAt);
+        timestampsThisScan.add(createdAt);
+        added++;
+      } catch (e) {
+        print('Error processing photo: $e');
+        continue;
+      }
+    }
+
+    print(
+      'Scanned ${photos.length} photos, $withLocation with location, '
+      'added $added new places, $alreadyImported already imported, '
+      '$sameMoment taken at the same time as another photo.',
+    );
+    return PhotoImportResult(
+      permissionGranted: true,
+      limitedAccess: permission == PermissionState.limited,
+      photosScanned: photos.length,
+      photosWithLocation: withLocation,
+      placesAdded: added,
+      alreadyImported: alreadyImported,
+      sameMomentSkipped: sameMoment,
+    );
+  }
+
+  /// Adds latitude/longitude to existing "Places" entries that were
+  /// imported before coordinates were being saved. Matches each existing
+  /// entry back to its original photo using the exact creation timestamp,
+  /// which is stored for both.
+  Future<int> backfillPhotoCoordinates() async {
+    final db = await database;
+
+    var existing = await db.query(
+      'timelines',
+      where: 'LOWER(TRIM(name)) = ?',
+      whereArgs: ['places'],
+    );
+    if (existing.isEmpty) {
+      existing = await db.query(
+        'timelines',
+        where: 'LOWER(TRIM(name)) = ?',
+        whereArgs: ['my places'],
+      );
+    }
+    if (existing.isEmpty) {
+      print('Places does not exist yet - nothing to backfill.');
+      return 0;
+    }
+    final timelineId = existing.first['id'] as int;
+
+    final existingFields = await db.query(
+      'fields',
+      where: 'timeline_id = ?',
+      whereArgs: [timelineId],
+    );
+    int? latFieldId;
+    int? lngFieldId;
+    for (final f in existingFields) {
+      if (_normalizeKey(f['name'] as String) == 'latitude') {
+        latFieldId = f['id'] as int;
+      }
+      if (_normalizeKey(f['name'] as String) == 'longitude') {
+        lngFieldId = f['id'] as int;
+      }
+    }
+    latFieldId ??= await db.insert('fields', {
+      'timeline_id': timelineId,
+      'name': 'Latitude',
+      'type': 'text',
+    });
+    lngFieldId ??= await db.insert('fields', {
+      'timeline_id': timelineId,
+      'name': 'Longitude',
+      'type': 'text',
+    });
+
+    final existingEntries = await db.query(
+      'entries',
+      where: 'timeline_id = ?',
+      whereArgs: [timelineId],
+    );
+    final entryIdByTimestamp = <int, int>{};
+    for (final e in existingEntries) {
+      entryIdByTimestamp[e['created_at'] as int] = e['id'] as int;
+    }
+
+    final existingCoordValues = await db.query(
+      'values',
+      where: 'field_id = ?',
+      whereArgs: [latFieldId],
+    );
+    final entriesWithCoords = existingCoordValues
+        .map((v) => v['entry_id'] as int)
+        .toSet();
+
+    final permission = await PhotoManager.requestPermissionExtend(
+      requestOption: photoPermissionOption,
+    );
+    if (!permission.hasAccess) {
+      print('Photo permission denied during backfill!');
+      return 0;
+    }
+
+    final albums = await PhotoManager.getAssetPathList(type: RequestType.image);
+    if (albums.isEmpty) return 0;
+    final List<AssetEntity> photos = [];
+    for (final album in albums) {
+      final assets = await album.getAssetListRange(start: 0, end: 1000);
+      for (final asset in assets) {
+        if (!photos.any((p) => p.id == asset.id)) {
+          photos.add(asset);
+        }
+      }
+    }
+
+    int backfilled = 0;
+    for (final photo in photos) {
+      try {
+        final timestamp = photo.createDateTime.millisecondsSinceEpoch;
+        final entryId = entryIdByTimestamp[timestamp];
+        if (entryId == null) continue;
+        if (entriesWithCoords.contains(entryId)) continue;
+
+        final latLng = await photo.latlngAsync();
+        if (latLng == null) continue;
+        final lat = latLng.latitude;
+        final lng = latLng.longitude;
+
+        await db.rawInsert(
+          'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
+          [entryId, latFieldId, lat.toString()],
+        );
+        await db.rawInsert(
+          'INSERT INTO "values" (entry_id, field_id, value) VALUES (?, ?, ?)',
+          [entryId, lngFieldId, lng.toString()],
+        );
+        backfilled++;
+      } catch (e) {
+        print('Error backfilling photo coordinates: $e');
+        continue;
+      }
+    }
+    print('Backfilled coordinates for $backfilled entries!');
+    return backfilled;
+  }
 }
 
 enum ImportMode { replaceAll, mergeSkipDuplicates, mergeUpdateDuplicates }
@@ -701,5 +1424,31 @@ class _EntryDuplicateIndex {
   _EntryDuplicateIndex({
     required this.entryIdByName,
     required this.entryIdBySignature,
+  });
+}
+
+/// Outcome of [DBHelper.importFromPhotos], used to tell the user what was found.
+class PhotoImportResult {
+  final bool permissionGranted;
+  final bool limitedAccess;
+  final int photosScanned;
+  final int photosWithLocation;
+  final int placesAdded;
+
+  /// Photos skipped because they were already in "My Places".
+  final int alreadyImported;
+
+  /// Photos skipped because another photo was taken in the same second
+  /// (usually a burst), so they would have been identical entries.
+  final int sameMomentSkipped;
+
+  const PhotoImportResult({
+    required this.permissionGranted,
+    this.limitedAccess = false,
+    this.photosScanned = 0,
+    this.photosWithLocation = 0,
+    this.placesAdded = 0,
+    this.alreadyImported = 0,
+    this.sameMomentSkipped = 0,
   });
 }
